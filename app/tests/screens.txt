@@ -89,6 +89,19 @@ tap GLO
 wait 1500
 shot screen-setup.png
 tap HOME
+tap ENV
+key 2 down 100 0
+wait 400
+key 2 up
+press SEL
+turn K1 3
+turn K2 3
+release SEL
+wait 900
+shot screen-fades.png
+tap HOME
 tap SAVE
-wait 100
+turn K3 2
+turn K1 2
+wait 1000
 shot screen-save.png

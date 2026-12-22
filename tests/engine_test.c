@@ -98,7 +98,7 @@ int main(int argc, char **argv)
     /* solo: one oscillator, its cluster latched or not */
     drone_init(&d, &md); drone_scene_factory(1, &s); for (j = 0; j < 8; j++) s.cluster[j].on = j < 2; drone_scene_recall(&d, &s, 0.1f); run(&d, 2, 0, 0, 0);
     d.solo = 1 + 6 * 4 + 2; run(&d, 1.5, 0, 0, &rms); { int n = 0; for (j = 0; j < 48; j++) n += d.frame->osc[j].gl > 8 || d.frame->osc[j].gr > 8; ok(n == 1 && d.frame->osc[26].gl > 100 && rms > 0.002, "solo: one oscillator of the 48, its cluster not latched"); }
-    d.solo = 0; run(&d, 1.5, 0, 0, 0); { int n = 0; for (j = 0; j < 48; j++) n += d.frame->osc[j].gl > 8 || d.frame->osc[j].gr > 8; ok(n == 12, "solo let go: the two latched clusters again"); }
+    d.solo = 0; run(&d, 3, 0, 0, 0); { int n = 0; for (j = 0; j < 48; j++) n += d.frame->osc[j].gl > 8 || d.frame->osc[j].gr > 8; ok(n == 12, "solo let go: the two latched clusters again"); }
     /* the freeze: every grain size and place; it holds with everything else silent, and lets go */
     for (i = 0; i < 4; i++) {
         drone_init(&d, &md); drone_scene_factory(2, &s); s.extra.grain = i * 42; drone_scene_recall(&d, &s, 0.1f); run(&d, 3, 0, 0, 0);
@@ -130,10 +130,18 @@ int main(int argc, char **argv)
       sprintf(b, "14 chords x 3 voicings x 27 roots, equal and pure: %d wrong notes", bad); ok(!bad, b); }
     /* a scene saved by 0.2 */
     { uint8_t old[DRONE_SCENE_V1_SIZE]; drone_scene_factory(3, &s); memcpy(old, &s, sizeof old); old[0] = 1; old[16 + 7] = 80; ok(drone_scene_upgrade(old, &s2) && s2.motion[0].morph == 40 && s2.motion[7].pan == 56 && s2.master.motion == 64 && !memcmp(s2.cluster, s.cluster, sizeof s.cluster), "a scene saved by 0.2 reads in, its movement kept"); old[0] = 7; ok(!drone_scene_upgrade(old, &s2), "a broken one is refused"); }
+    /* fades: the time to 98 %, in and out; and as it was where nothing is set */
+    { static const int V[4] = {0, 2, 7, 9}; for (i = 0; i < 4; i++) for (j = 0; j < 2; j++) { long nn = 0; double sec, want; drone_init(&d, &md); d.motion[0].fade_in = d.motion[0].fade_out = V[i]; d.edit[0].on = 1; if (j) { for (nn = 0; nn < 100000; nn++) drone_control_tick(&d); d.edit[0].on = 0; }
+        for (nn = 0; nn < 400000 && (j ? d.ctl.gate[0] > 0.0183f : d.ctl.gate[0] < 0.9817f); nn++) drone_control_tick(&d);
+        sec = nn / 1000.0; want = drone_fade_s(V[i], j); sprintf(b, "fade %s of %.1f s: %.2f s", j ? "out" : "in", want, sec); ok(fabs(sec / want - 1) < 0.08, b); } }
+    /* the echo's time, by an impulse of sound: the first repeat's place */
+    for (i = 0; i < 3; i++) { static const int V[3] = {40, 0, 127}; static float x[2 * 45000]; long k, at = 0; double top = 0; drone_init(&d, &md); d.extra.echo = V[i]; d.master.space = 100; d.master.cutoff = 127; run(&d, 2, 0, 0, 0);
+        d.mem->echo.side[0][d.fx.wr] = 20000; d.fx.wr = (d.fx.wr + 1) & (DRONE_DELAY - 1); run(&d, 0.8, x, 0, 0); for (k = 0; k < 35000; k++) if (fabs(x[2 * k]) > top) { top = fabs(x[2 * k]); at = k; }
+        sprintf(b, "echo at %.0f ms: heard at %.1f", drone_echo_ms(V[i]), at * 1000 / DRONE_SR); ok(fabs(at * 1000 / DRONE_SR - drone_echo_ms(V[i])) < 0.2 && top > 0.1, b); }
     /* everything on, every punch-in held, then panic */
     drone_scene_factory(6, &s); for (j = 0; j < 8; j++) s.cluster[j].on = 1;
     drone_scene_recall(&d, &s, 0.1f); for (j = 0; j < 9; j++) d.punch[j] = 127; for (j = 0; j < 8; j++) d.touch[j] = 127;
-    run(&d, 4, 0, &pk, 0); { int fin = isfinite(d.fx.lp1[0]) && isfinite(d.fx.env) && isfinite(d.mem->dl[5]); sprintf(b, "all 48 with every punch-in: peak %.2f, still finite", pk); ok(pk <= 1.0 && fin, b); }
+    run(&d, 4, 0, &pk, 0); { int fin = isfinite(d.fx.lp1[0]) && isfinite(d.fx.env) && isfinite(d.fx.time); sprintf(b, "all 48 with every punch-in: peak %.2f, still finite", pk); ok(pk <= 1.0 && fin, b); }
     memset(d.punch, 0, sizeof d.punch); memset(d.touch, 0, sizeof d.touch); for (j = 0; j < 8; j++) d.edit[j].on = 0; d.master.space = 0;
     run(&d, 8, 0, 0, 0); run(&d, 1, 0, &pk, 0); sprintf(b, "let go: silent again (peak %.1e)", pk); ok(pk < 1e-3, b);
     drone_scene_capture(&d, &s2); memcpy(s2.name, s.name, 12); ok(drone_scene_valid(&s2), "a captured scene is valid"); s2.cluster[3].table = 9; ok(!drone_scene_valid(&s2), "a bad one is refused");

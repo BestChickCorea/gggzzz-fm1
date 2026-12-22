@@ -56,7 +56,7 @@ static float partial(uint32_t w, uint32_t h, uint32_t *ph)
 
 static void build_tables(drone_mem_t *m)
 {
-    float *sine = m->dr, *acc = m->dr + DRONE_TAB, *snap = m->dl;       /* (the echo's memory, before there is any) */
+    float *snap = m->echo.work, *sine = snap + DRONE_MIPS * DRONE_TAB, *acc = sine + DRONE_TAB;
     uint32_t w, h, i, k, ph;
     for (i = 0; i < DRONE_TAB; i++)
         sine[i] = fm_sin_turns((float)i / (float)DRONE_TAB);
@@ -88,7 +88,7 @@ static void build_tables(drone_mem_t *m)
         }
     }
     for (i = 0; i < DRONE_DELAY; i++)
-        m->dl[i] = m->dr[i] = 0.0f;
+        m->echo.side[0][i] = m->echo.side[1][i] = 0;
     for (i = 0; i < DRONE_CHORUS; i++)
         m->cl[i] = m->cr[i] = 0.0f;
 }
@@ -102,6 +102,11 @@ static float rnd(drone_ctl_t *c)            /* -1 .. 1 */
     return (float)(int32_t)c->rng * (1.0f / 2147483648.0f);
 }
 float drone_rate_hz(uint32_t rate) { return 0.01f * fm_exp2f((float)rate * (9.6439f / 127.0f)); }
+float drone_echo_ms(uint32_t v) { return 20.0f * fm_exp2f((float)(DRONE_ECHO_AT(v) - 1u) * (5.16993f / 126.0f)); }
+/* seconds to 98 % of the way */
+static const float FADE_S[DRONE_FADES] = {0.05f, 0.1f, 0.2f, 0.4f, 0.7f, 1.3f, 2.5f, 5.0f, 10.0f, 20.0f, 40.0f, 60.0f};
+uint32_t drone_fade_at(uint32_t v, int out) { return v && v <= DRONE_FADES ? v - 1u : out ? 5u : 4u; }
+float drone_fade_s(uint32_t v, int out) { return FADE_S[drone_fade_at(v, out)]; }
 static float tau_k(float seconds) { return 1.0f - fm_expf(-1.0f / (fm_maxf(seconds, 0.001f) * DRONE_CTL_HZ)); }
 void drone_set_release(drone_t *d, float seconds) { d->release_k = tau_k(seconds * 0.33f); }
 
@@ -161,7 +166,13 @@ static void control_cluster(drone_t *d, uint32_t n)
     }
     if (d->punch[PUNCH_PANIC])
         gate = 0.0f;
-    c->gate[n] += (gate - c->gate[n]) * (gate > c->gate[n] ? 0.012f : 0.006f);
+    {
+        const motion_t *p = x > 0.5f ? &d->other_motion[n] : &d->motion[n];
+        const int out = gate < c->gate[n];
+        /* 1 - e^-z for a small z, near enough (2 % at the shortest) and no exp in the interrupt */
+        const float z = d->punch[PUNCH_PANIC] ? 0.006f : 4.0f / (DRONE_CTL_HZ * drone_fade_s(out ? p->fade_out : p->fade_in, out));
+        c->gate[n] += (gate - c->gate[n]) * (z * (1.0f - 0.5f * z));
+    }
     if (c->gate[n] < 0.0005f && gate == 0.0f)
         c->gate[n] = 0.0f;
     sw = (float)d->touch[n] * U7;
@@ -326,6 +337,7 @@ static void control_master(drone_t *d)
     t->space = c->master[4] * 0.55f;
     t->feedback = 0.25f + 0.55f * c->master[4];
     t->freeze = d->punch[PUNCH_FREEZE] != 0;
+    t->echo = fm_minf(drone_echo_ms(c->blend > 0.5f ? d->other_extra.echo : d->extra.echo) * (DRONE_SR * 0.001f), (float)DRONE_DELAY - 4.0f);
     t->chorus = c->extra[0] < 0.002f ? 0.0f : c->extra[0];
     x = DRONE_SR * 0.1f * fm_exp2f(-5.3219f * c->extra[1]);  /* half a grain: 100 ms down to 2.5 ms */
     t->grain = (uint32_t)x;
@@ -564,13 +576,15 @@ DRONE_RAM_CODE static void fx_chorus(drone_fx_t *x, drone_mem_t *m, float depth,
     x->cho_lfo = lfo;
 }
 
-/* The echo, the freeze, the level, the limiter. The freeze stops the echo's memory (the last 370 ms) and plays it in
+/* The echo, the freeze, the level, the limiter. The freeze stops the echo's memory (the last 740 ms) and plays it in
  * grains: each fades in as the one before fades out, from where the key's pressure points. */
 DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr, int32_t *lr, float gain)
 {
     drone_fx_t *x = &d->fx;
     const master_target_t *t = &d->frame->master;
-    float *dl = d->mem->dl, *dr = d->mem->dr;
+    int16_t *dl = d->mem->echo.side[0], *dr = d->mem->echo.side[1];
+    const uint32_t m = DRONE_DELAY - 1u;
+    float time = x->time;
     float env = x->env, g = x->gain, fz = x->freeze, d0 = x->damp[0], d1 = x->damp[1];
     const float fzt = t->freeze ? 1.0f : 0.0f;
     uint32_t i, w = x->wr, age = x->g_age, half = x->g_half, old = x->g_old, new = x->g_new;
@@ -581,24 +595,28 @@ DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr
         new = w - 2u * half - t->scrub;
     }
     for (i = 0; i < DRONE_BLOCK; i++) {
-        const uint32_t rd = (w - DRONE_DELAY_TIME) & (DRONE_DELAY - 1u);
-        float a = dl[rd], b = dr[rd], l = inl[i], r = inr[i], pk, sc;
+        const int32_t whole = (int32_t)time;
+        const float part = time - (float)whole;
+        const uint32_t rd = w - (uint32_t)whole;
+        float a = ((float)dl[rd & m] + (float)(dl[(rd - 1u) & m] - dl[rd & m]) * part) * (1.0f / DRONE_ECHO_ONE);
+        float b = ((float)dr[rd & m] + (float)(dr[(rd - 1u) & m] - dr[rd & m]) * part) * (1.0f / DRONE_ECHO_ONE);
+        float l = inl[i], r = inr[i], pk, sc;
+        time += (t->echo - time) * 0.0002f;                 /* as a tape head moving: the echoes bend on the way */
         fz += (fzt - fz) * 0.004f;
         d0 += (a - d0) * 0.45f;
         d1 += (b - d1) * 0.45f;
         if (!t->freeze) {
-            dl[w] = fm_flush((l + r) * 0.5f + d1 * t->feedback);            /* ping, */
-            dr[w] = fm_flush(d0 * (0.35f + 0.65f * t->feedback));           /* pong */
-            w = (w + 1u) & (DRONE_DELAY - 1u);
+            dl[w] = (int16_t)(fm_clampf((l + r) * 0.5f + d1 * t->feedback, -3.99f, 3.99f) * DRONE_ECHO_ONE);           /* ping, */
+            dr[w] = (int16_t)(fm_clampf(d0 * (0.35f + 0.65f * t->feedback), -3.99f, 3.99f) * DRONE_ECHO_ONE);         /* pong */
+            w = (w + 1u) & m;
         }
         sc = t->space * (1.0f - fz);
         l += a * sc;
         r += b * sc;
         if (fz > 0.001f) {
-            const uint32_t m = DRONE_DELAY - 1u;
             const float u = (float)(int32_t)age / (float)(int32_t)half;
-            a = dl[old & m] + (dl[new & m] - dl[old & m]) * u;
-            b = dl[(old - 480u) & m] + (dl[(new - 480u) & m] - dl[(old - 480u) & m]) * u;   /* 11 ms apart: wide */
+            a = ((float)dl[old & m] + (float)(dl[new & m] - dl[old & m]) * u) * (1.0f / DRONE_ECHO_ONE);
+            b = ((float)dl[(old - 480u) & m] + (float)(dl[(new - 480u) & m] - dl[(old - 480u) & m]) * u) * (1.0f / DRONE_ECHO_ONE);   /* 11 ms apart: wide */
             sc = 1.0f - 0.8f * fz;                          /* what plays on goes under it */
             l = l * sc + a * fz;
             r = r * sc + b * fz;
@@ -632,6 +650,7 @@ DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr
             d->scope_at = (d->scope_at + 1u) & (DRONE_SCOPE - 1u);
         }
     }
+    x->time = time;
     x->g_age = age, x->g_half = half, x->g_old = old, x->g_new = new;
     x->env = env, x->gain = g, x->freeze = fz, x->wr = w, x->damp[0] = fm_flush(d0), x->damp[1] = fm_flush(d1);
     x->dc_y[0] = fm_flush(x->dc_y[0]), x->dc_y[1] = fm_flush(x->dc_y[1]);
@@ -837,19 +856,22 @@ static void motion_from_v1(drone_scene_t *s)
         t->shape = SHAPE_SINE;
         t->morph = (uint8_t)(m / 2u);
         t->pan = (uint8_t)(m * 7u / 10u);
-        t->level = t->pitch = t->rsv[0] = t->rsv[1] = 0;
+        t->level = t->pitch = t->fade_in = t->fade_out = 0;
     }
     s->master.motion = 64;
 }
 
 /* some factory clusters that move more than drift: {scene, cluster, {rate, shape, morph, pan, level, pitch}} */
 static const struct { uint8_t scene, cluster; motion_t m; } MOVE[] = {
-    {1, 2, {84, SHAPE_RAMP, 60, 20, 70, 0, {0, 0}}},    {1, 3, {70, SHAPE_RANDOM, 90, 50, 0, 0, {0, 0}}},
-    {3, 1, {58, SHAPE_SINE, 20, 60, 80, 0, {0, 0}}},    {3, 3, {63, SHAPE_TRI, 20, 80, 90, 0, {0, 0}}},
-    {5, 2, {104, SHAPE_SINE, 0, 20, 14, 22, {0, 0}}},   {5, 3, {107, SHAPE_SINE, 0, 20, 14, 22, {0, 0}}},
-    {6, 1, {92, SHAPE_SQUARE, 0, 60, 60, 0, {0, 0}}},   {6, 2, {80, SHAPE_RANDOM, 110, 70, 40, 0, {0, 0}}},
-    {7, 1, {50, SHAPE_SINE, 40, 90, 90, 0, {0, 0}}},    {7, 2, {46, SHAPE_SINE, 40, 90, 90, 0, {0, 0}}},
+    {1, 2, {84, SHAPE_RAMP, 60, 20, 70, 0, 0, 0}},    {1, 3, {70, SHAPE_RANDOM, 90, 50, 0, 0, 0, 0}},
+    {3, 1, {58, SHAPE_SINE, 20, 60, 80, 0, 0, 0}},    {3, 3, {63, SHAPE_TRI, 20, 80, 90, 0, 0, 0}},
+    {5, 2, {104, SHAPE_SINE, 0, 20, 14, 22, 0, 0}},   {5, 3, {107, SHAPE_SINE, 0, 20, 14, 22, 0, 0}},
+    {6, 1, {92, SHAPE_SQUARE, 0, 60, 60, 0, 0, 0}},   {6, 2, {80, SHAPE_RANDOM, 110, 70, 40, 0, 0, 0}},
+    {7, 1, {50, SHAPE_SINE, 40, 90, 90, 0, 0, 0}},    {7, 2, {46, SHAPE_SINE, 40, 90, 90, 0, 0, 0}},
 };
+
+/* how each factory scene comes, goes and echoes: {fade in, fade out, echo time} */
+static const uint8_t FEEL[DRONE_SCENES][3] = {{7, 7, 0}, {4, 5, 70}, {7, 8, 127}, {6, 8, 110}, {6, 7, 0}, {6, 7, 104}, {3, 4, 62}, {8, 9, 120}};
 
 void drone_scene_factory(uint32_t i, drone_scene_t *s)
 {
@@ -857,7 +879,8 @@ void drone_scene_factory(uint32_t i, drone_scene_t *s)
     uint32_t n, q;
     s->version = DRONE_SCENE_VERSION;
     s->extra.chorus = f->chorus;
-    s->extra.grain = s->extra.rsv = 0;
+    s->extra.grain = 0;
+    s->extra.echo = FEEL[i % DRONE_SCENES][2];
     copy(s->name, f->name, sizeof s->name);
     copy(&s->master, f->m, sizeof s->master);
     for (n = 0; n < DRONE_CLUSTERS; n++) {
@@ -880,6 +903,10 @@ void drone_scene_factory(uint32_t i, drone_scene_t *s)
     for (n = 0; n < sizeof MOVE / sizeof MOVE[0]; n++)
         if (MOVE[n].scene == i % DRONE_SCENES)
             s->motion[MOVE[n].cluster] = MOVE[n].m;
+    for (n = 0; n < DRONE_CLUSTERS; n++) {
+        s->motion[n].fade_in = FEEL[i % DRONE_SCENES][0];
+        s->motion[n].fade_out = FEEL[i % DRONE_SCENES][1];
+    }
 }
 
 int drone_scene_upgrade(const void *v1, drone_scene_t *s)
@@ -898,7 +925,7 @@ int drone_scene_valid(const drone_scene_t *s)
     uint32_t i, q;
     if (s->version != DRONE_SCENE_VERSION || s->name[sizeof s->name - 1u])
         return 0;
-    if (s->extra.chorus > 127u || s->extra.grain > 127u)
+    if (s->extra.chorus > 127u || s->extra.grain > 127u || s->extra.echo > 127u)
         return 0;
     for (i = 0; i < 8u; i++)
         if (m[i] > 127u)
@@ -906,7 +933,8 @@ int drone_scene_valid(const drone_scene_t *s)
     for (i = 0; i < DRONE_CLUSTERS; i++) {
         const cluster_t *c = &s->cluster[i];
         const motion_t *t = &s->motion[i];
-        if (t->rate > 127u || t->shape >= DRONE_SHAPES || t->morph > 127u || t->pan > 127u || t->level > 127u || t->pitch > 127u)
+        if (t->rate > 127u || t->shape >= DRONE_SHAPES || t->morph > 127u || t->pan > 127u || t->level > 127u || t->pitch > 127u || t->fade_in > DRONE_FADES
+            || t->fade_out > DRONE_FADES)
             return 0;
         if (c->root_ct < DRONE_ROOT_MIN || c->root_ct > DRONE_ROOT_MAX || c->table >= SPREAD_TABLE_COUNT || c->spread > 127u
             || c->wave_a >= DRONE_WAVES || c->wave_b >= DRONE_WAVES || c->morph > 127u || c->vol > 127u || c->width > 127u
@@ -987,6 +1015,7 @@ void drone_init(drone_t *d, drone_mem_t *mem)
     }
     d->master.cutoff = s.master.cutoff;
     drone_set_release(d, 0.8f);
+    d->fx.time = 300.0f * DRONE_SR * 0.001f;
     for (i = 0; i < 4u; i++)
         drone_control_tick(d);                              /* two whole frames: the first claim finds one */
 }

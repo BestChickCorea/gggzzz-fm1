@@ -128,7 +128,7 @@ typedef struct {
 typedef struct {
     uint8_t chorus;                         /* 0 off .. 127 */
     uint8_t grain;                          /* the freeze's grain: 0 = 200 ms .. 127 = 5 ms */
-    uint8_t rsv;
+    uint8_t echo;                           /* the echo's time: 1 .. 127 = 20 .. 720 ms; 0 = 300 ms, as before 0.4 */
 } extra_t;
 
 /* How a cluster moves by itself: one slow LFO, and how far it reaches into four things. master_t.motion scales all
@@ -138,7 +138,8 @@ typedef struct {
     uint8_t rate;                           /* 0 .. 127: 0.01 .. 8 Hz */
     uint8_t shape;                          /* SHAPE_* */
     uint8_t morph, pan, level, pitch;       /* depths, 0 .. 127; pitch: up to 2 semitones, finer near 0 */
-    uint8_t rsv[2];
+    uint8_t fade_in, fade_out;              /* how the drone comes and goes: 1 + an index for drone_fade_s; 0 = 0.7 / 1.3 s,
+                                             * what every scene had before 0.4 */
 } motion_t;
 
 /* ----------------------------------------------------------------- a scene --- */
@@ -177,6 +178,7 @@ typedef struct {
     uint32_t ring_inc;                      /* Q8.24 */
     uint32_t freeze;
     float chorus;                           /* 0 .. 1 */
+    float echo;                             /* samples */
     uint32_t grain, scrub;                  /* the freeze: half a grain, and how far back it reads, in samples */
 } master_target_t;
 
@@ -246,14 +248,17 @@ static inline const drone_frame_t *drone_mailbox_claim(drone_mailbox_t *m)
 }
 
 /* ----------------------------------------------------------- the engine's memory --- */
-#define DRONE_DELAY 16384u                  /* samples a side, a power of two */
-#define DRONE_DELAY_TIME 13230u             /* the echo: 300 ms */
+#define DRONE_DELAY 32768u                  /* samples a side, a power of two: 740 ms */
+#define DRONE_ECHO_ONE 8192.0f              /* 1.0 in the echo's memory (int16: +-4, its noise 89 dB down) */
 
 #define DRONE_CHORUS 1024u                  /* samples a side, a power of two: 23 ms */
 
 typedef struct {                            /* the big buffers: fm1-base's pool (PLAT_POOL) */
     int16_t tab[DRONE_WAVES][DRONE_MIPS][DRONE_TAB + 1u];
-    float dl[DRONE_DELAY], dr[DRONE_DELAY];
+    union {
+        int16_t side[2][DRONE_DELAY];
+        float work[DRONE_DELAY];            /* at boot only: the wavetables are made here */
+    } echo;
     float cl[DRONE_CHORUS], cr[DRONE_CHORUS];
 } drone_mem_t;
 
@@ -270,6 +275,7 @@ typedef struct {
     float lp1[2], lp2[2], fa1[2], fa2[2], fb1[2], fb2[2];
     float dc_x[2], dc_y[2], damp[2], env, gain, freeze;
     uint32_t wr, ring;
+    float time;                             /* the echo's, samples, on its way to where it's set */
     uint32_t cho_w, cho_lfo;
     uint32_t g_age, g_half, g_old, g_new;   /* the freeze: one grain fading out while the next fades in */
 } drone_fx_t;
@@ -352,6 +358,11 @@ void drone_scene_capture(const drone_t *d, drone_scene_t *s);   /* the name is k
 void drone_scene_recall(drone_t *d, const drone_scene_t *s, float seconds);   /* under plat_lock */
 void drone_scene_blend(drone_t *d, const drone_scene_t *b);                   /* 50/50 with b; under plat_lock */
 void drone_set_release(drone_t *d, float seconds);
+#define DRONE_FADES 12u
+float drone_fade_s(uint32_t v, int out);        /* a fade_in / fade_out as seconds */
+uint32_t drone_fade_at(uint32_t v, int out);    /* and as its place in the list, 0 .. DRONE_FADES - 1 */
+float drone_echo_ms(uint32_t v);
+#define DRONE_ECHO_AT(v) ((v) ? (v) : 96u)      /* where the knob is when nothing was ever set */
 void drone_glide(drone_t *d, float seconds);    /* what changes next is slewed over this long, as a scene is */
 float drone_rate_hz(uint32_t rate);
 

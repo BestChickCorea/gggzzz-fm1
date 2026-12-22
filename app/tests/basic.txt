@@ -375,3 +375,264 @@ wait 60
 key 26 up
 wait 60
 expect level3 40
+# FADES: ENV; all eight at once, or with SEL only this one
+tap HOME
+wait 60
+tap ENV
+wait 60
+expect page 8
+key 0 down 100 0
+wait 400
+key 0 up
+expect cluster 1
+turn K1 20
+turn K2 -20
+wait 60
+expect fadein1 11
+expect fadein8 11
+expect fadeout5 0
+press SEL
+turn K1 -3
+wait 60
+release SEL
+expect fadein1 8
+expect fadein2 11
+# the echo's time, on MORE FX
+tap FX
+tap FX
+wait 60
+expect page 6
+turn K3 -60
+wait 60
+expect echo 20
+turn K3 90
+wait 60
+expect echo 720
+# UNDO (REC) and redo (SEL + REC): a turn of a knob is one step
+tap HOME
+wait 1000
+key 0 down 100 0
+wait 400
+key 0 up
+wait 60
+turn K1 -40
+wait 60
+expect root -4800
+wait 1000
+turn K1 5
+wait 100
+turn K1 4
+wait 100
+expect root -3900
+tap REC
+wait 60
+expect root -4800
+press SEL
+tap REC
+release SEL
+wait 60
+expect root -3900
+tap REC
+wait 60
+expect root -4800
+# a chord is one step, and undoing it leaves what sounds sounding
+tap SEQ
+wait 60
+key 7 down 100 0
+wait 60
+key 7 up
+wait 60
+expect root1 -1200
+tap REC
+wait 60
+expect root1 -4800
+tap HOME
+wait 60
+# mutate, thirty times: it never overruns, and comes back as far as it goes
+key 22 down
+wait 40
+key 22 up
+wait 40
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+expect undos 14
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+tap REC
+wait 60
+expect undos 0
+# SAVE with a name: a letter by hand, an idea, and the key; then cancelled, nothing changes
+tap SAVE
+wait 60
+expect saving 1
+turn K4 1
+turn K2 26
+wait 60
+key 23 down
+wait 60
+key 23 up
+wait 60
+expect saving 0
+expect name6 90
+expect scene 6
+tap SAVE
+wait 60
+turn K3 1
+wait 60
+tap SAVE
+wait 60
+expect saving 0
+expect name6 90
+# a page's button leaves the save page too
+tap SAVE
+wait 60
+tap FX
+wait 60
+expect saving 0
+expect page 3
