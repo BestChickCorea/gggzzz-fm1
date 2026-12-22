@@ -4,7 +4,7 @@ A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](ht
 built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
 endorsed by M-VAVE. MPL-2.0.
 
-**Status: 0.4-dev. Not yet run on a real FM-1.**
+**Status: 0.5-dev. Not yet run on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the package.
 
@@ -25,6 +25,11 @@ endorsed by M-VAVE. MPL-2.0.
 | `app/app.c`, `app.h`, `fm1.toml` | The app on fm1-base: panel, screen, MIDI, storage, the two cores |
 | `web/emulator.html`, `docs/guide.html`, `tools/` | The pages and what fills them in |
 | `base/` | fm1-base, a submodule, at the commit Subtract 101 uses |
+
+## The controls
+
+`PARAM` in `app/app.c` has every control once: its name, range, how it reads and what it belongs to (a drone, an oscillator, the
+whole sound, a setting). `LAYOUT` says where each page puts them. Add a control there, not in a page.
 
 ## Where this departs from the build document
 

@@ -72,8 +72,8 @@ typedef struct {
     uint8_t version, scene, morph_i, release_i;  /* the times: indices into TIMES */
     uint8_t touch_dest, midi_mode, midi_ch;
     int8_t octave, tune;
-    uint8_t chord, chord_how;                    /* the CHORD page: voicing | inside << 2 | equal << 3 */
-    uint8_t rsv;
+    uint8_t chord, chord_how;                    /* the CHORD page: voicing | one drone << 2 | equal << 3 | then next << 4 */
+    uint8_t glide;                               /* its glide: 1 + an index into TIMES; 0 = 0.5 s */
 } settings_t;
 static settings_t set;
 static drone_scene_t scenes[DRONE_SCENES];
@@ -105,7 +105,7 @@ static void storage_load(void)
     if (n != (int)sizeof set || set.magic != SET_MAGIC || set.version != 1u || set.scene >= DRONE_SCENES
         || set.morph_i >= NTIMES || set.release_i >= NTIMES || set.touch_dest >= TOUCH_DESTS
         || set.midi_mode >= MIDI_MODES || set.midi_ch > 16u || set.octave < -2 || set.octave > 2 || set.tune < -50
-        || set.tune > 50 || set.chord >= DRONE_CHORDS || (set.chord_how & 3u) >= DRONE_VOICINGS || set.chord_how > 15u)
+        || set.tune > 50 || set.chord >= DRONE_CHORDS || (set.chord_how & 3u) >= DRONE_VOICINGS || set.chord_how > 31u || set.glide > NTIMES)
         settings_defaults();
     n = plat_store_load(OBJ_SCENES, scenes, sizeof scenes);
     if (n == (int)(DRONE_SCENES * DRONE_SCENE_V1_SIZE)) {    /* 0.1's and 0.2's: spread out in place, the last first */
@@ -137,8 +137,8 @@ void app_init(void)
 }
 
 /* --------------------------------------------------------------------- UI --- */
-enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_FX2, PG_CHORD, PG_FADE, NPAGES };
-static const char *const PAGE[NPAGES] = {"CLUSTER", "OSC ZOOM", "PERFORM", "MASTER FX", "MOTION", "SETUP", "MORE FX", "CHORD", "FADES"};
+enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG_FADE, NPAGES };
+static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES"};
 static struct {
     uint32_t keys, btn, down_at[NKEYS];
     uint32_t msg_until, set_at, held_at;
@@ -147,7 +147,11 @@ static struct {
     uint32_t peek_at;                            /* a page button went down: held, its page goes when it's let go */
     uint32_t sel_at;
     uint16_t punch_on;                           /* the punch-ins latched, a bit each */
-    uint8_t peek_b, peek_from;
+    uint8_t peek_b, peek_from, turned;           /* (turned: a knob moved while it was held) */
+    uint8_t all, osc_all;                        /* SELECT past 8 (or past 6 in OSC ZOOM): every one of them */
+    uint8_t all_was;                             /* the selection before CHORD, which keeps its own */
+    uint8_t save_key, rec_done, copy_from;
+    uint32_t save_at, rec_at, enc_at[2 + 4];
     uint8_t latch, latch_used, sel_lock, solo_lock;     /* ARP: every punch-in latches; used while held; SEL stays */
     int8_t chord_note;                           /* the last root played, semitones from C4; -128 none yet */
     uint8_t knob_hot;                            /* the knob just turned, 1 .. 4 */
@@ -229,8 +233,8 @@ void app_say(const char *a, const char *b)
 }
 
 /* ---- the four knobs of each page: SEL held gives the second row ---- */
-typedef struct { const char *name; char val[20]; uint8_t frac; } knob_t;      /* frac: the bar, 0 .. 127; 255 none */
-/* ---- undo (REC) and redo (SEL + REC): whole scenes, before each change. hist[at] is where we are, not stored until
+typedef struct { const char *name; char val[20]; uint8_t frac, mixed; } knob_t;      /* frac: the bar, 0 .. 127; 255 none */
+/* ---- undo (REC) and redo (REC held): whole scenes, before each change. hist[at] is where we are, not stored until
  * we leave it; below it what was, above it what was undone ---- */
 #define UNDOS 14u
 typedef struct { drone_scene_t s; uint8_t scene, dirty; } undo_t;
@@ -284,7 +288,7 @@ static void undo_go(int back)
     ui.dirty = u->dirty;
     ui.blended = 0;
     ui.chord_note = -128;
-    app_say(back ? "UNDONE" : "REDONE", "SEL+REC: REDO");
+    app_say(back ? "UNDONE" : "REDONE", "HOLD REC: REDO");
 }
 
 static void gesture(uint32_t id)                 /* a knob is about to change something: the start of a turn is marked */
@@ -301,9 +305,9 @@ static int latching(void) { return ui.latch || (ui.btn >> B_ARP & 1u); }   /* wh
 static const char *const SHAPES[DRONE_SHAPES] = {"SINE", "TRIANGLE", "RAMP", "SQUARE", "RANDOM"};
 static const char *const VOICINGS[DRONE_VOICINGS] = {"CLOSE", "OPEN", "DRONE"};
 static uint32_t voicing(void) { return set.chord_how & 3u; }
-static int inside(void) { return set.chord_how >> 2 & 1u; }
+static int one_drone(void) { return set.chord_how >> 2 & 1u; }     /* CHORD: into the selected drone, not over all eight */
 static int pure(void) { return !(set.chord_how >> 3 & 1u); }
-static motion_t *mo(void) { return &eng.motion[ui.cl]; }
+static int then_next(void) { return set.chord_how >> 4 & 1u; }
 static cluster_t *cl(void) { return &eng.edit[ui.cl]; }
 
 static char *put_fade(char *p, uint32_t at, int out)     /* a fade's seconds: 0.05, 0.7, 10 */
@@ -319,113 +323,6 @@ static char *put_fade(char *p, uint32_t at, int out)     /* a fade's seconds: 0.
     return put(p, " S");
 }
 
-static void knob_get(uint32_t k, knob_t *o)
-{
-    cluster_t *c = cl();
-    osc_param_t *q = &c->osc[ui.osc];
-    char *v = o->val;
-    uint32_t id = ui.page * 8u + (sel() ? 4u : 0u) + k;
-    o->frac = 255;
-    v[0] = 0;
-    o->name = "";
-    if (ui.saving) {
-        static const char *const N[4] = {"PLACE", "LETTER", "IDEAS", "CLEAR"};
-        o->name = N[k];
-        if (k == 0u)
-            put_n(v, ui.name_at + 1);
-        else if (k == 1u) {
-            v[0] = ui.name[ui.name_at] ? ui.name[ui.name_at] : ' ';
-            v[1] = 0;
-            if (v[0] == ' ')
-                put(v, "SPACE");
-        } else
-            put(v, k == 2u ? "TURN" : "TURN >");
-        return;
-    }
-#define PCT(nm, x) do { o->name = nm; put_pct(v, x); o->frac = (uint8_t)(x); } while (0)
-    switch (id) {
-    case PG_CLUSTER * 8 + 0: o->name = "ROOT"; put_note(v, c->root_ct); o->frac = (uint8_t)((c->root_ct - DRONE_ROOT_MIN) * 127 / 8400); break;
-    case PG_CLUSTER * 8 + 1: PCT("SPREAD", c->spread); break;
-    case PG_CLUSTER * 8 + 2: PCT("MORPH A-B", c->morph); break;
-    case PG_CLUSTER * 8 + 3:
-        if (ui.cl & 1u) PCT("X-FM IN", c->xfm);
-        else { o->name = "X-FM IN"; put(v, "NONE"); }
-        break;
-    case PG_CLUSTER * 8 + 4: o->name = "FINE"; put_note(v, c->root_ct); break;
-    case PG_CLUSTER * 8 + 5: PCT("WIDTH", c->width); break;
-    case PG_CLUSTER * 8 + 6: PCT("VOLUME", c->vol); break;
-    case PG_CLUSTER * 8 + 7:
-        if (ui.cl & 1u) PCT("RING IN", c->ring);
-        else { o->name = "RING IN"; put(v, "NONE"); }
-        break;
-    case PG_FX2 * 8 + 0: case PG_FX2 * 8 + 4: PCT("CHORUS", eng.extra.chorus); break;
-    case PG_FX2 * 8 + 1: case PG_FX2 * 8 + 5: {      /* 200 ms down to 5 ms */
-        int32_t ms = (int32_t)(200.0f * fm_exp2f(-5.3219f * (float)eng.extra.grain * (1.0f / 127.0f)) + 0.5f);
-        o->name = "GRAIN"; put(put_n(v, ms), " MS"); o->frac = (uint8_t)(127 - eng.extra.grain);
-        break;
-    }
-    case PG_FX2 * 8 + 2: case PG_FX2 * 8 + 6: o->name = "ECHO TIME"; put(put_n(v, (int32_t)(drone_echo_ms(eng.extra.echo) + 0.5f)), " MS"); o->frac = (uint8_t)DRONE_ECHO_AT(eng.extra.echo); break;
-    case PG_FX2 * 8 + 3: case PG_FX2 * 8 + 7: PCT("VOWEL", eng.master.vowel); break;
-    case PG_FADE * 8 + 0: case PG_FADE * 8 + 1: case PG_FADE * 8 + 4: case PG_FADE * 8 + 5: {
-        const int out = k == 1u;                 /* all eight as the selected one shows; with SEL that one alone */
-        const uint32_t at = drone_fade_at(out ? mo()->fade_out : mo()->fade_in, out);
-        o->name = sel() ? (out ? "OUT, ONE" : "IN, ONE") : out ? "FADE OUT" : "FADE IN";
-        put_fade(v, at, out);
-        o->frac = (uint8_t)(at * 127u / (DRONE_FADES - 1u));
-        break;
-    }
-    case PG_FADE * 8 + 2: case PG_FADE * 8 + 6: o->name = "SCENE TIME"; put_t(v, set.morph_i); o->frac = (uint8_t)(set.morph_i * 127 / (NTIMES - 1)); break;
-    case PG_FADE * 8 + 3: case PG_FADE * 8 + 7: o->name = "RELEASE"; put_t(v, set.release_i); o->frac = (uint8_t)(set.release_i * 127 / (NTIMES - 1)); break;
-    case PG_ZOOM * 8 + 0: o->name = "OFFSET"; put(put_sgn(v, q->offset_st), " ST"); o->frac = (uint8_t)((q->offset_st + 24) * 127 / 48); break;
-    case PG_ZOOM * 8 + 1: o->name = "FINE"; put(put_sgn(v, q->fine_ct), " CT"); o->frac = (uint8_t)((q->fine_ct + 50) * 127 / 100); break;
-    case PG_ZOOM * 8 + 2: PCT("VOLUME", q->vol); break;
-    case PG_ZOOM * 8 + 3: o->name = "WAVE"; put(v, drone_wave_name(q->wave)); break;
-    case PG_ZOOM * 8 + 4: o->name = "PAN"; o->frac = (uint8_t)(q->pan + 64);
-        if (!q->pan) put(v, "CENTRE"); else put_n(put(v, q->pan < 0 ? "L " : "R "), q->pan < 0 ? -q->pan : q->pan);
-        break;
-    case PG_PERFORM * 8 + 4: o->name = "SCENE TIME"; put_t(v, set.morph_i); o->frac = (uint8_t)(set.morph_i * 127 / (NTIMES - 1)); break;
-    case PG_PERFORM * 8 + 5: o->name = "RELEASE"; put_t(v, set.release_i); o->frac = (uint8_t)(set.release_i * 127 / (NTIMES - 1)); break;
-    case PG_PERFORM * 8 + 6: case PG_MOTION * 8 + 6: o->name = "DRIFT"; put(put_n(v, (eng.master.drift * 15 + 63) / 127), " CT"); o->frac = eng.master.drift; break;
-    case PG_PERFORM * 8 + 7: case PG_MOTION * 8 + 7: o->name = "ALL MOTION"; put(put_n(v, (eng.master.motion * 100 + 32) / 64), "%"); o->frac = eng.master.motion; break;
-    case PG_PERFORM * 8 + 0: PCT("TENSION", eng.master.tension); break;
-    case PG_PERFORM * 8 + 1: PCT("BUZZ FOLD", eng.master.fold); break;
-    case PG_PERFORM * 8 + 2: PCT("VOWEL", eng.master.vowel); break;
-    case PG_PERFORM * 8 + 3: PCT("SPACE", eng.master.space); break;
-    case PG_FX * 8 + 0: case PG_FX * 8 + 4: PCT("CUTOFF", eng.master.cutoff); break;
-    case PG_FX * 8 + 1: case PG_FX * 8 + 5: PCT("RESONANCE", eng.master.reso); break;
-    case PG_FX * 8 + 2: case PG_FX * 8 + 6: PCT("BUZZ FOLD", eng.master.fold); break;
-    case PG_FX * 8 + 3: case PG_FX * 8 + 7: PCT("SPACE", eng.master.space); break;
-    case PG_MOTION * 8 + 0: {
-        const int32_t h = (int32_t)(drone_rate_hz(mo()->rate) * 100.0f + 0.5f);
-        char *p = put_n(v, h / 100);
-        o->name = "RATE";
-        *p++ = '.';
-        *p++ = (char)('0' + h / 10 % 10);
-        *p++ = (char)('0' + h % 10);
-        put(p, " HZ");
-        o->frac = mo()->rate;
-        break;
-    }
-    case PG_MOTION * 8 + 1: o->name = "SHAPE"; put(v, SHAPES[mo()->shape]); break;
-    case PG_MOTION * 8 + 2: PCT("MORPH", mo()->morph); break;
-    case PG_MOTION * 8 + 3: PCT("PAN", mo()->pan); break;
-    case PG_MOTION * 8 + 4: PCT("LEVEL", mo()->level); break;
-    case PG_MOTION * 8 + 5: PCT("PITCH", mo()->pitch); break;
-    case PG_CHORD * 8 + 0: case PG_CHORD * 8 + 4: o->name = "CHORD"; put(v, drone_chord_name(set.chord)); break;
-    case PG_CHORD * 8 + 1: case PG_CHORD * 8 + 5: o->name = "VOICING"; put(v, VOICINGS[voicing()]); break;
-    case PG_CHORD * 8 + 2: case PG_CHORD * 8 + 6: o->name = "INTO"; if (inside()) put_n(put(v, "ONLY "), ui.cl + 1); else put(v, "ALL 8"); break;
-    case PG_CHORD * 8 + 3: case PG_CHORD * 8 + 7: o->name = "TUNING"; put(v, pure() ? "PURE" : "EQUAL"); break;
-    case PG_SETUP * 8 + 0: case PG_SETUP * 8 + 4: o->name = "MIDI NOTES"; put(v, MODES[set.midi_mode]); break;
-    case PG_SETUP * 8 + 1: case PG_SETUP * 8 + 5: o->name = "MIDI CH"; if (set.midi_ch) put_n(v, set.midi_ch); else put(v, "ALL"); break;
-    case PG_SETUP * 8 + 2: case PG_SETUP * 8 + 6: o->name = "TOUCH TO"; put(v, DESTS[set.touch_dest]); break;
-    case PG_SETUP * 8 + 3: case PG_SETUP * 8 + 7: o->name = "TUNE"; put(put_sgn(v, set.tune), " CT"); o->frac = (uint8_t)((set.tune + 50) * 127 / 100); break;
-    default: break;
-    }
-#undef PCT
-}
-
-static void turn_u7(uint8_t *p, int32_t n) { *p = (uint8_t)clamp(*p + n * 2, 0, 127); }
-
 static void set_touched(void)                    /* a setting changed: saved once the hand has left it */
 {
     settings_apply();
@@ -439,7 +336,7 @@ static void chord_play(void)
     if (ui.chord_note == -128)
         return;
     f = plat_lock();
-    if (inside()) {
+    if (one_drone()) {
         drone_chord_inside(&eng, ui.cl, ui.chord_note, set.chord, voicing(), pure());
         eng.edit[ui.cl].on = 1;
     } else {
@@ -450,14 +347,12 @@ static void chord_play(void)
             eng.edit[i].on = 1;
     }
     eng.blend = 0;
-    drone_glide(&eng, 0.5f);
+    drone_glide(&eng, set.glide ? secs(set.glide - 1u) : 0.5f);
     plat_unlock(f);
     ui.blended = 0;
     ui.dirty = 1;
     ui.redraw = 1;
 }
-static void chord_set(void) { set_touched(); chord_play(); }     /* the page's knobs: heard at once, once there's a root */
-
 /* the save page's knobs: a place, its letter, a ready-made name, and an empty one */
 static void name_turn(uint32_t k, int32_t n)
 {
@@ -496,102 +391,343 @@ static void name_turn(uint32_t k, int32_t n)
         ann_say(ui.name, 0, ANN_NOW);
 }
 
-static void fade_turn(int out, int32_t n)
+/* ---------------------------------------------------------------- controls ---
+ * Every control once: its name, its range, how it reads, and what it belongs to. The pages only say where each one is.
+ * So a control does the same thing wherever it's found, and what SELECT has chosen is what every knob edits:
+ *   a drone's     the selected drone, or all eight
+ *   an osc's      the selected oscillator of the selected drone, or all six
+ *   the rest      there is only one */
+enum {
+    P_NONE,
+    P_ROOT, P_SPREAD, P_MORPH, P_XFM, P_FINE, P_WIDTH, P_VOL, P_RING, P_TABLE, P_WAVE_A, P_WAVE_B,
+    P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_LAST_DRONE = P_OUT,
+    P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_O_WAVE, P_RESET, P_LAST_OSC = P_RESET,
+    P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO, P_LAST_SOUND = P_ECHO,
+    P_CHORD, P_VOICING, P_TUNING, P_AFTER, P_GLIDE, P_LAST_CHORD = P_GLIDE,
+    P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, NPARAMS
+};
+/* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
+enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
+       R_WAVE, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH };
+typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
+static const param_t PARAM[NPARAMS] = {
+    [P_NONE] = {"", 0, 0, R_LIST, 0},
+    [P_ROOT] = {"ROOT", DRONE_ROOT_MIN, DRONE_ROOT_MAX, R_NOTE, 100}, [P_FINE] = {"FINE", DRONE_ROOT_MIN, DRONE_ROOT_MAX, R_NOTE, 1},
+    [P_SPREAD] = {"SPREAD", 0, 127, R_PCT, 1}, [P_MORPH] = {"MORPH A-B", 0, 127, R_PCT, 1},
+    [P_XFM] = {"X-FM IN", 0, 127, R_PCT, 1}, [P_RING] = {"RING IN", 0, 127, R_PCT, 1},
+    [P_WIDTH] = {"WIDTH", 0, 127, R_PCT, 1}, [P_VOL] = {"VOLUME", 0, 127, R_PCT, 1},
+    [P_TABLE] = {"TABLE", 0, SPREAD_TABLE_COUNT - 1, R_TABLE, 1},
+    [P_WAVE_A] = {"WAVE A", 0, DRONE_WAVES - 1, R_WAVE, 1}, [P_WAVE_B] = {"WAVE B", 0, DRONE_WAVES - 1, R_WAVE, 1},
+    [P_RATE] = {"RATE", 0, 127, R_HZ, 1}, [P_M_MORPH] = {"TO MORPH", 0, 127, R_PCT, 1}, [P_M_PAN] = {"TO PAN", 0, 127, R_PCT, 1},
+    [P_M_LEVEL] = {"TO LEVEL", 0, 127, R_PCT, 1}, [P_M_PITCH] = {"TO PITCH", 0, 127, R_PCT, 1},
+    [P_SHAPE] = {"SHAPE", 0, DRONE_SHAPES - 1, R_SHAPE, 1}, [P_COPY] = {"COPY FROM", 0, DRONE_CLUSTERS - 1, R_FROM, 1},
+    [P_IN] = {"FADE IN", 0, DRONE_FADES - 1, R_FADE_IN, 1}, [P_OUT] = {"FADE OUT", 0, DRONE_FADES - 1, R_FADE_OUT, 1},
+    [P_OFFSET] = {"OFFSET", -24, 24, R_ST, 1}, [P_O_FINE] = {"FINE", -50, 50, R_CT, 1}, [P_O_VOL] = {"VOLUME", 0, 127, R_PCT, 1},
+    [P_O_PAN] = {"PAN", -64, 63, R_PAN, 1}, [P_O_WAVE] = {"WAVE", -1, DRONE_WAVES - 1, R_WAVE, 1}, [P_RESET] = {"RESET", 0, 1, R_RESET, 1},
+    [P_CUTOFF] = {"CUTOFF", 0, 127, R_PCT, 1}, [P_RESO] = {"RESONANCE", 0, 127, R_PCT, 1}, [P_FOLD] = {"BUZZ FOLD", 0, 127, R_PCT, 1},
+    [P_VOWEL] = {"VOWEL", 0, 127, R_PCT, 1}, [P_SPACE] = {"SPACE", 0, 127, R_PCT, 1}, [P_TENSION] = {"TENSION", 0, 127, R_PCT, 1},
+    [P_DRIFT] = {"DRIFT", 0, 127, R_DRIFT, 1}, [P_MOTION] = {"ALL MOTION", 0, 127, R_MOTION, 1}, [P_CHORUS] = {"CHORUS", 0, 127, R_PCT, 1},
+    [P_GRAIN] = {"GRAIN", 0, 127, R_GRAIN, 1}, [P_ECHO] = {"ECHO TIME", 1, 127, R_ECHO, 1},
+    [P_CHORD] = {"CHORD", 0, DRONE_CHORDS - 1, R_CHORD, 1}, [P_VOICING] = {"VOICING", 0, DRONE_VOICINGS - 1, R_VOICING, 1},
+    [P_TUNING] = {"TUNING", 0, 1, R_TUNING, 1}, [P_AFTER] = {"AFTER KEY", 0, 1, R_AFTER, 1}, [P_GLIDE] = {"GLIDE", 0, 11, R_TIME, 1},
+    [P_TIME] = {"SCENE TIME", 0, 11, R_TIME, 1}, [P_RELEASE] = {"RELEASE", 0, 11, R_TIME, 1},
+    [P_NOTES] = {"MIDI NOTES", 0, MIDI_MODES - 1, R_NOTES, 1}, [P_CH] = {"MIDI CH", 0, 16, R_CH, 1},
+    [P_TOUCH] = {"TOUCH TO", 0, TOUCH_DESTS - 1, R_TOUCH, 1}, [P_TUNE] = {"TUNE", -50, 50, R_CT, 1},
+};
+_Static_assert(sizeof TIMES / sizeof TIMES[0] == 12, "PARAM: the times' range");
+
+/* where they are: KNOB 1-4, then PRESETS and ALGORITHM; the first row, and the one SEL brings */
+static const uint8_t LAYOUT[NPAGES][2][6] = {
+    [PG_CLUSTER] = {{P_ROOT, P_SPREAD, P_MORPH, P_XFM, P_TABLE, P_WAVE_A}, {P_FINE, P_WIDTH, P_VOL, P_RING, P_TABLE, P_WAVE_B}},
+    [PG_ZOOM] = {{P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_TABLE, P_O_WAVE}, {P_NONE, P_NONE, P_NONE, P_RESET, P_TABLE, P_O_WAVE}},
+    [PG_PERFORM] = {{P_TENSION, P_FOLD, P_VOWEL, P_SPACE, P_CUTOFF, P_RESO}, {P_DRIFT, P_MOTION, P_TIME, P_RELEASE, P_CUTOFF, P_RESO}},
+    [PG_FX] = {{P_CUTOFF, P_RESO, P_FOLD, P_SPACE, P_NONE, P_NONE}, {P_CHORUS, P_GRAIN, P_ECHO, P_VOWEL, P_NONE, P_NONE}},
+    [PG_MOTION] = {{P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_COPY, P_SHAPE}, {P_M_PITCH, P_NONE, P_DRIFT, P_MOTION, P_COPY, P_SHAPE}},
+    [PG_SETUP] = {{P_NOTES, P_CH, P_TOUCH, P_TUNE, P_NONE, P_NONE}, {P_NONE}},
+    [PG_CHORD] = {{P_TUNING, P_SPREAD, P_GLIDE, P_AFTER, P_CHORD, P_VOICING}, {P_NONE}},
+    [PG_FADE] = {{P_IN, P_OUT, P_TIME, P_RELEASE, P_NONE, P_NONE}, {P_NONE}},
+};
+static int two_rows(void)
 {
-    const uint8_t v = (uint8_t)(1 + clamp((int32_t)drone_fade_at(out ? mo()->fade_out : mo()->fade_in, out) + n, 0, (int32_t)DRONE_FADES - 1));
-    uint32_t i;
-    for (i = 0; i < DRONE_CLUSTERS; i++)
-        if (i == ui.cl || !sel())
-            *(out ? &eng.motion[i].fade_out : &eng.motion[i].fade_in) = v;
+    const uint8_t *b = LAYOUT[ui.page][1];
+    return (b[0] | b[1] | b[2] | b[3]) != 0;
+}
+static uint32_t param_at(uint32_t k, int second) { return LAYOUT[ui.page][second && two_rows()][k]; }
+
+/* a control's value for one drone (n) or one oscillator of the selected drone (n); n is nothing to the others */
+static int32_t param_get(uint32_t id, uint32_t n)
+{
+    const cluster_t *c = &eng.edit[id > P_LAST_DRONE ? ui.cl : n];
+    const motion_t *m = &eng.motion[id > P_LAST_DRONE ? 0u : n];
+    const osc_param_t *q = &c->osc[id > P_LAST_DRONE && id <= P_LAST_OSC ? n : 0u];
+    switch (id) {
+    case P_ROOT: case P_FINE: return c->root_ct;
+    case P_SPREAD: return c->spread;
+    case P_MORPH: return c->morph;
+    case P_XFM: return c->xfm;
+    case P_WIDTH: return c->width;
+    case P_VOL: return c->vol;
+    case P_RING: return c->ring;
+    case P_TABLE: return c->table;
+    case P_WAVE_A: return c->wave_a;
+    case P_WAVE_B: return c->wave_b;
+    case P_RATE: return m->rate;
+    case P_M_MORPH: return m->morph;
+    case P_M_PAN: return m->pan;
+    case P_M_LEVEL: return m->level;
+    case P_M_PITCH: return m->pitch;
+    case P_SHAPE: return m->shape;
+    case P_COPY: return ui.copy_from;
+    case P_IN: return (int32_t)drone_fade_at(m->fade_in, 0);
+    case P_OUT: return (int32_t)drone_fade_at(m->fade_out, 1);
+    case P_OFFSET: return q->offset_st;
+    case P_O_FINE: return q->fine_ct;
+    case P_O_VOL: return q->vol;
+    case P_O_PAN: return q->pan;
+    case P_O_WAVE: return q->wave < DRONE_WAVES ? q->wave : -1;
+    case P_CUTOFF: return eng.master.cutoff;
+    case P_RESO: return eng.master.reso;
+    case P_FOLD: return eng.master.fold;
+    case P_VOWEL: return eng.master.vowel;
+    case P_SPACE: return eng.master.space;
+    case P_TENSION: return eng.master.tension;
+    case P_DRIFT: return eng.master.drift;
+    case P_MOTION: return eng.master.motion;
+    case P_CHORUS: return eng.extra.chorus;
+    case P_GRAIN: return 127 - eng.extra.grain;             /* (right is longer) */
+    case P_ECHO: return (int32_t)DRONE_ECHO_AT(eng.extra.echo);
+    case P_CHORD: return set.chord;
+    case P_VOICING: return (int32_t)voicing();
+    case P_TUNING: return !pure();
+    case P_AFTER: return then_next();
+    case P_GLIDE: return set.glide ? set.glide - 1 : 2;
+    case P_TIME: return set.morph_i;
+    case P_RELEASE: return set.release_i;
+    case P_NOTES: return set.midi_mode;
+    case P_CH: return set.midi_ch;
+    case P_TOUCH: return set.touch_dest;
+    case P_TUNE: return set.tune;
+    default: return 0;
+    }
 }
 
-static void knob_turn(uint32_t k, int32_t n)
+static void param_set(uint32_t id, uint32_t n, int32_t v)
 {
-    cluster_t *c = cl();
-    osc_param_t *q = &c->osc[ui.osc];
-    knob_t kn;
-    if (!n)
-        return;
-    if (ui.saving) {
-        name_turn(k, n);
-        return;
-    }
-    if (ui.page != PG_SETUP)
-        gesture(ui.page * 8u + (sel() ? 4u : 0u) + k);
-    switch (ui.page * 8u + (sel() ? 4u : 0u) + k) {
-    case PG_CLUSTER * 8 + 0: c->root_ct = (int16_t)clamp_ct(c->root_ct + n * 100); break;
-    case PG_CLUSTER * 8 + 1: turn_u7(&c->spread, n); break;
-    case PG_CLUSTER * 8 + 2: turn_u7(&c->morph, n); break;
-    case PG_CLUSTER * 8 + 3: if (ui.cl & 1u) turn_u7(&c->xfm, n); break;
-    case PG_CLUSTER * 8 + 4: c->root_ct = (int16_t)clamp_ct(c->root_ct + n); break;
-    case PG_CLUSTER * 8 + 5: turn_u7(&c->width, n); break;
-    case PG_CLUSTER * 8 + 6: turn_u7(&c->vol, n); break;
-    case PG_CLUSTER * 8 + 7: if (ui.cl & 1u) turn_u7(&c->ring, n); break;
-    case PG_FX2 * 8 + 0: case PG_FX2 * 8 + 4: turn_u7(&eng.extra.chorus, n); break;
-    case PG_FX2 * 8 + 1: case PG_FX2 * 8 + 5: turn_u7(&eng.extra.grain, -n); break;
-    case PG_FX2 * 8 + 2: case PG_FX2 * 8 + 6: eng.extra.echo = (uint8_t)clamp((int32_t)DRONE_ECHO_AT(eng.extra.echo) + n * 2, 1, 127); break;
-    case PG_FX2 * 8 + 3: case PG_FX2 * 8 + 7: turn_u7(&eng.master.vowel, n); break;
-    case PG_FADE * 8 + 0: case PG_FADE * 8 + 4: fade_turn(0, n); break;
-    case PG_FADE * 8 + 1: case PG_FADE * 8 + 5: fade_turn(1, n); break;
-    case PG_FADE * 8 + 2: case PG_FADE * 8 + 6: set.morph_i = (uint8_t)clamp(set.morph_i + n, 0, NTIMES - 1); set_touched(); break;
-    case PG_FADE * 8 + 3: case PG_FADE * 8 + 7: set.release_i = (uint8_t)clamp(set.release_i + n, 0, NTIMES - 1); set_touched(); break;
-    case PG_ZOOM * 8 + 0: q->offset_st = (int8_t)clamp(q->offset_st + n, -24, 24); break;
-    case PG_ZOOM * 8 + 1: q->fine_ct = (int8_t)clamp(q->fine_ct + n, -50, 50); break;
-    case PG_ZOOM * 8 + 2: turn_u7(&q->vol, n); break;
-    case PG_ZOOM * 8 + 3: {
-        int32_t w = clamp((q->wave == WAVE_CLUSTER ? -1 : q->wave) + n, -1, DRONE_WAVES - 1);
-        q->wave = w < 0 ? WAVE_CLUSTER : (uint8_t)w;
+    static const osc_param_t PLAIN = {0, 0, 100, 0, WAVE_CLUSTER, 0};
+    cluster_t *c = &eng.edit[id > P_LAST_DRONE ? ui.cl : n];
+    motion_t *m = &eng.motion[id > P_LAST_DRONE ? 0u : n];
+    osc_param_t *q = &c->osc[id > P_LAST_DRONE && id <= P_LAST_OSC ? n : 0u];
+    const uint8_t u = (uint8_t)v;
+    switch (id) {
+    case P_ROOT: case P_FINE: c->root_ct = (int16_t)v; break;
+    case P_SPREAD: c->spread = u; break;
+    case P_MORPH: c->morph = u; break;
+    case P_XFM: c->xfm = u; break;
+    case P_WIDTH: c->width = u; break;
+    case P_VOL: c->vol = u; break;
+    case P_RING: c->ring = u; break;
+    case P_TABLE: c->table = u; break;
+    case P_WAVE_A: c->wave_a = u; break;
+    case P_WAVE_B: c->wave_b = u; break;
+    case P_RATE: m->rate = u; break;
+    case P_M_MORPH: m->morph = u; break;
+    case P_M_PAN: m->pan = u; break;
+    case P_M_LEVEL: m->level = u; break;
+    case P_M_PITCH: m->pitch = u; break;
+    case P_SHAPE: m->shape = u; break;
+    case P_COPY: {                                          /* its movement, not its fades */
+        const uint8_t in = m->fade_in, out = m->fade_out;
+        *m = eng.motion[u];
+        m->fade_in = in;
+        m->fade_out = out;
+        ui.copy_from = u;
         break;
     }
-    case PG_ZOOM * 8 + 4: q->pan = (int8_t)clamp(q->pan + n * 2, -64, 63); break;
-    case PG_PERFORM * 8 + 4: set.morph_i = (uint8_t)clamp(set.morph_i + n, 0, NTIMES - 1); set_touched(); break;
-    case PG_PERFORM * 8 + 5: set.release_i = (uint8_t)clamp(set.release_i + n, 0, NTIMES - 1); set_touched(); break;
-    case PG_PERFORM * 8 + 6: case PG_MOTION * 8 + 6: turn_u7(&eng.master.drift, n); break;
-    case PG_PERFORM * 8 + 7: case PG_MOTION * 8 + 7: turn_u7(&eng.master.motion, n); break;
-    case PG_PERFORM * 8 + 0: turn_u7(&eng.master.tension, n); break;
-    case PG_PERFORM * 8 + 1: case PG_FX * 8 + 2: case PG_FX * 8 + 6: turn_u7(&eng.master.fold, n); break;
-    case PG_PERFORM * 8 + 2: turn_u7(&eng.master.vowel, n); break;
-    case PG_PERFORM * 8 + 3: case PG_FX * 8 + 3: case PG_FX * 8 + 7: turn_u7(&eng.master.space, n); break;
-    case PG_FX * 8 + 0: case PG_FX * 8 + 4: turn_u7(&eng.master.cutoff, n); break;
-    case PG_FX * 8 + 1: case PG_FX * 8 + 5: turn_u7(&eng.master.reso, n); break;
-    case PG_MOTION * 8 + 0: mo()->rate = (uint8_t)clamp(mo()->rate + n, 0, 127); break;
-    case PG_MOTION * 8 + 1: mo()->shape = (uint8_t)clamp(mo()->shape + n, 0, DRONE_SHAPES - 1); break;
-    case PG_MOTION * 8 + 2: turn_u7(&mo()->morph, n); break;
-    case PG_MOTION * 8 + 3: turn_u7(&mo()->pan, n); break;
-    case PG_MOTION * 8 + 4: turn_u7(&mo()->level, n); break;
-    case PG_MOTION * 8 + 5: turn_u7(&mo()->pitch, n); break;
-    case PG_CHORD * 8 + 0: case PG_CHORD * 8 + 4: set.chord = (uint8_t)clamp(set.chord + n, 0, (int32_t)DRONE_CHORDS - 1); chord_set(); break;
-    case PG_CHORD * 8 + 1: case PG_CHORD * 8 + 5: set.chord_how = (uint8_t)((set.chord_how & ~3u) | (uint32_t)clamp((int32_t)voicing() + n, 0, DRONE_VOICINGS - 1)); chord_set(); break;
-    case PG_CHORD * 8 + 2: case PG_CHORD * 8 + 6:        /* (only where the next chord goes: nothing changes yet) */
-        set.chord_how = (uint8_t)(n > 0 ? set.chord_how | 4u : set.chord_how & ~4u);
-        ui.chord_note = -128;
-        set_touched();
-        break;
-    case PG_CHORD * 8 + 3: case PG_CHORD * 8 + 7: set.chord_how = (uint8_t)(n > 0 ? set.chord_how | 8u : set.chord_how & ~8u); chord_set(); break;
-    case PG_SETUP * 8 + 0: case PG_SETUP * 8 + 4: set.midi_mode = (uint8_t)clamp(set.midi_mode + n, 0, MIDI_MODES - 1); eng.midi_st = 0; set_touched(); break;
-    case PG_SETUP * 8 + 1: case PG_SETUP * 8 + 5: set.midi_ch = (uint8_t)clamp(set.midi_ch + n, 0, 16); set_touched(); break;
-    case PG_SETUP * 8 + 2: case PG_SETUP * 8 + 6: set.touch_dest = (uint8_t)clamp(set.touch_dest + n, 0, TOUCH_DESTS - 1); set_touched(); break;
-    case PG_SETUP * 8 + 3: case PG_SETUP * 8 + 7: set.tune = (int8_t)clamp(set.tune + n, -50, 50); set_touched(); break;
+    case P_IN: m->fade_in = (uint8_t)(u + 1u); break;
+    case P_OUT: m->fade_out = (uint8_t)(u + 1u); break;
+    case P_OFFSET: q->offset_st = (int8_t)v; break;
+    case P_O_FINE: q->fine_ct = (int8_t)v; break;
+    case P_O_VOL: q->vol = u; break;
+    case P_O_PAN: q->pan = (int8_t)v; break;
+    case P_O_WAVE: q->wave = v < 0 ? WAVE_CLUSTER : u; break;
+    case P_RESET: if (v) *q = PLAIN; break;
+    case P_CUTOFF: eng.master.cutoff = u; break;
+    case P_RESO: eng.master.reso = u; break;
+    case P_FOLD: eng.master.fold = u; break;
+    case P_VOWEL: eng.master.vowel = u; break;
+    case P_SPACE: eng.master.space = u; break;
+    case P_TENSION: eng.master.tension = u; break;
+    case P_DRIFT: eng.master.drift = u; break;
+    case P_MOTION: eng.master.motion = u; break;
+    case P_CHORUS: eng.extra.chorus = u; break;
+    case P_GRAIN: eng.extra.grain = (uint8_t)(127 - v); break;
+    case P_ECHO: eng.extra.echo = u; break;
+    case P_CHORD: set.chord = u; break;
+    case P_VOICING: set.chord_how = (uint8_t)((set.chord_how & ~3u) | u); break;
+    case P_TUNING: set.chord_how = (uint8_t)((set.chord_how & ~8u) | (v ? 8u : 0u)); break;
+    case P_AFTER: set.chord_how = (uint8_t)((set.chord_how & ~16u) | (v ? 16u : 0u)); break;
+    case P_GLIDE: set.glide = (uint8_t)(v + 1); break;
+    case P_TIME: set.morph_i = u; break;
+    case P_RELEASE: set.release_i = u; break;
+    case P_NOTES: set.midi_mode = u; eng.midi_st = 0; break;
+    case P_CH: set.midi_ch = u; break;
+    case P_TOUCH: set.touch_dest = u; break;
+    case P_TUNE: set.tune = (int8_t)v; break;
     default: break;
     }
-    if ((ui.page <= PG_MOTION || ui.page == PG_FX2 || (ui.page == PG_FADE && k < 2u)) && !(ui.page == PG_PERFORM && sel() && k < 2u))
+}
+
+/* what a control edits now: a bit for each drone, or each oscillator, or bit 0 */
+static uint32_t targets(uint32_t id)
+{
+    if (id > P_LAST_OSC)
+        return 1u;
+    if (id > P_LAST_DRONE)
+        return ui.osc_all ? (1u << DRONE_OSCS) - 1u : 1u << ui.osc;
+    return (ui.all ? 0xFFu : 1u << ui.cl) & (id == P_XFM || id == P_RING ? 0xAAu : 0xFFu);     /* (only 2, 4, 6, 8 take these) */
+}
+/* the one whose value is shown: the last one chosen, where it's among them */
+static uint32_t lead(uint32_t id, uint32_t t)
+{
+    uint32_t n = id > P_LAST_OSC ? 0u : id > P_LAST_DRONE ? ui.osc : ui.cl;
+    while (t && !(t >> n & 1u))
+        n = (n + 1u) % 8u;
+    return n;
+}
+
+static void param_text(uint32_t id, int32_t x, char *v)
+{
+    switch (PARAM[id].reads) {
+    case R_PCT: put_pct(v, (uint32_t)x); break;
+    case R_NOTE: put_note(v, x); break;
+    case R_ST: put(put_sgn(v, x), " ST"); break;
+    case R_CT: put(put_sgn(v, x), " CT"); break;
+    case R_PAN: if (x) put_n(put(v, x < 0 ? "L " : "R "), x < 0 ? -x : x); else put(v, "CENTRE"); break;
+    case R_HZ: {
+        const int32_t h = (int32_t)(drone_rate_hz((uint32_t)x) * 100.0f + 0.5f);
+        char *p = put_n(v, h / 100);
+        *p++ = '.';
+        *p++ = (char)('0' + h / 10 % 10);
+        *p++ = (char)('0' + h % 10);
+        put(p, " HZ");
+        break;
+    }
+    case R_GRAIN: put(put_n(v, (int32_t)(200.0f * fm_exp2f(-5.3219f * (float)(127 - x) * (1.0f / 127.0f)) + 0.5f)), " MS"); break;
+    case R_ECHO: put(put_n(v, (int32_t)(drone_echo_ms((uint32_t)x) + 0.5f)), " MS"); break;
+    case R_DRIFT: put(put_n(v, (x * 15 + 63) / 127), " CT"); break;
+    case R_MOTION: put(put_n(v, (x * 100 + 32) / 64), "%"); break;
+    case R_FADE_IN: case R_FADE_OUT: put_fade(v, (uint32_t)x, PARAM[id].reads == R_FADE_OUT); break;
+    case R_TABLE: put(v, drone_spread_name((uint32_t)x)); break;
+    case R_WAVE: put(v, x < 0 ? "AS DRONE" : drone_wave_name((uint32_t)x)); break;
+    case R_SHAPE: put(v, SHAPES[x]); break;
+    case R_FROM: put_n(put(v, "DRONE "), x + 1); break;
+    case R_RESET: put(v, "TURN >"); break;
+    case R_CHORD: put(v, drone_chord_name((uint32_t)x)); break;
+    case R_VOICING: put(v, VOICINGS[x]); break;
+    case R_TUNING: put(v, x ? "EQUAL" : "PURE"); break;
+    case R_AFTER: put(v, x ? "NEXT" : "STAY"); break;
+    case R_TIME: put_t(v, (uint32_t)x); break;
+    case R_NOTES: put(v, MODES[x]); break;
+    case R_CH: if (x) put_n(v, x); else put(v, "ALL"); break;
+    default: put(v, DESTS[x]); break;
+    }
+}
+
+/* a control as a knob shows it. Several that differ: a choice says MIXED, a number is the last one chosen's, after a ~ */
+static void param_show(uint32_t id, knob_t *o)
+{
+    const param_t *p = &PARAM[id];
+    const uint32_t t = targets(id), n = lead(id, t);
+    uint32_t i;
+    int32_t x;
+    o->name = p->name;
+    o->val[0] = 0;
+    o->frac = 255;
+    o->mixed = 0;
+    if (id == P_NONE)
+        return;
+    if (!t) {                                    /* cross-FM into an odd drone: there is none */
+        put(o->val, "NONE");
+        return;
+    }
+    x = param_get(id, n);
+    for (i = 0; i < 8u; i++)
+        if (t >> i & 1u && param_get(id, i) != x) {
+            o->mixed = 1;
+            break;
+        }
+    if (o->mixed && p->reads >= R_LIST)
+        put(o->val, "MIXED");
+    else
+        param_text(id, x, o->val);
+    if (id != P_FINE && p->reads != R_RESET && p->reads != R_FROM && p->hi - p->lo > 2)
+        o->frac = (uint8_t)((x - p->lo) * 127 / (p->hi - p->lo));
+}
+
+/* a knob: k 0-3 KNOB 1-4, 4 PRESETS, 5 ALGORITHM. Slowly, a detent is the finest step there is; quickly, it goes 3 and
+ * then 6 times as far. A choice always goes one along */
+static void knob_turn(uint32_t k, int32_t n)
+{
+    const uint32_t now = plat_ms();
+    uint32_t id, t, i, each;
+    const param_t *p;
+    int32_t to;
+    if (!n)
+        return;
+    each = (now - ui.enc_at[k]) / (uint32_t)(n < 0 ? -n : n);
+    ui.enc_at[k] = now;
+    ui.turned = 1;
+    if (ui.saving) {
+        if (k < 4u)
+            name_turn(k, n);
+        return;
+    }
+    id = param_at(k, sel());
+    p = &PARAM[id];
+    t = targets(id);
+    if (id == P_NONE || !t)
+        return;
+    if (id <= P_LAST_CHORD)
+        gesture(id);
+    if (p->reads >= R_LIST) {
+        to = clamp(param_get(id, lead(id, t)) + n, p->lo, p->hi);
+        for (i = 0; i < 8u; i++)
+            if (t >> i & 1u)
+                param_set(id, i, to);
+    } else {
+        n *= p->step * (each <= 30u ? 6 : each <= 55u ? 3 : 1);
+        for (i = 0; i < 8u; i++)
+            if (t >> i & 1u)
+                param_set(id, i, clamp(param_get(id, i) + n, p->lo, p->hi));
+    }
+    if (id <= P_LAST_SOUND)
         ui.dirty = 1;
+    else
+        set_touched();
+    if (id >= P_CHORD && id <= P_TUNING)
+        chord_play();
     ui.knob_hot = (uint8_t)(k + 1u);
-    ui.held_at = plat_ms();
+    ui.held_at = now;
     ui.redraw = 1;
     if (ann_on()) {
-        char t[40], *p;
-        knob_get(k, &kn);
-        p = put(t, kn.name);
-        *p++ = ' ';
-        put(p, kn.val);
-        ann_say(t, 0, ANN_NOW);
+        knob_t kn;
+        char s[44], *q;
+        param_show(id, &kn);
+        q = put(s, kn.name);
+        q = put(q, kn.mixed && p->reads < R_LIST ? " ABOUT " : " ");
+        put(q, kn.val);
+        ann_say(s, 0, ANN_NOW);
     }
 }
 
 static void page_to(uint32_t p)
 {
-    ui.saving = 0;
+    if (ui.page != PG_CHORD && p == PG_CHORD) {  /* CHORD has a selection of its own: over all eight, as it was left */
+        ui.all_was = ui.all;
+        ui.all = (uint8_t)!one_drone();
+    } else if (ui.page == PG_CHORD && p != PG_CHORD)
+        ui.all = ui.all_was;
+    ui.saving = ui.save_key = 0;
     ui.page = (uint8_t)p;
     eng.solo = 0;
     ui.solo_lock = 0;
@@ -625,12 +761,15 @@ static void scene_save(uint32_t i)
     app_say(rc ? "NOT SAVED" : "SAVED", t);
 }
 
+#define SAVE_HOLD 700u                           /* ms: a scene's key held this long writes over it */
 static void scene_key(uint32_t i)                /* an upper white key went down */
 {
     char t[20];
     uint32_t j, f;
     if (ui.saving) {
-        scene_save(i);
+        ui.save_key = (uint8_t)(i + 1u);
+        ui.save_at = plat_ms();
+        ui.redraw = 1;
         return;
     }
     for (j = 0; j < DRONE_SCENES; j++)
@@ -657,60 +796,23 @@ static void scene_key(uint32_t i)                /* an upper white key went down
 }
 
 /* ---- the panel ---- */
-static void osc_reset(uint32_t i)                /* as its cluster has it */
-{
-    static const osc_param_t PLAIN = {0, 0, 100, 0, WAVE_CLUSTER, 0};
-    undo_mark();
-    cl()->osc[i] = PLAIN;
-    ui.dirty = 1;
-}
-
-/* OSC ZOOM: the lower white keys pick. 1 .. 6 an oscillator (held: solo; with SEL: back to plain), 7 and 8 the
- * cluster before and after */
+/* OSC ZOOM: the lower white keys pick. 1 .. 6 an oscillator (held: solo), 7 and 8 the drone before and after */
 static void zoom_key(uint32_t i)
 {
-    char t[24], *p;
-    if (i >= DRONE_OSCS) {
+    char t[8];
+    if (i >= DRONE_OSCS)
         ui.cl = (uint8_t)((ui.cl + (i == DRONE_OSCS ? DRONE_CLUSTERS - 1u : 1u)) % DRONE_CLUSTERS);
-        put_n(t, ui.cl + 1);
-        if (ann_on())
-            ann_say("CLUSTER", t, ANN_NOW);
-    } else {
+    else {
         ui.osc = (uint8_t)i;
-        p = put_n(t, (int32_t)i + 1);
-        if (sel()) {
-            osc_reset(i);
-            put(p, " AS ITS CLUSTER");
-            app_say("OSCILLATOR", t);
-        } else if (ann_on())
-            ann_say("OSC", t, ANN_NOW);
+        ui.osc_all = 0;
     }
     ui.redraw = 1;
-}
-
-/* MOTION: the lower white keys pick a cluster (held: alone; with SEL: this one's movement copied to it) */
-static void motion_key(uint32_t i)
-{
-    char t[24];
-    if (sel()) {
-        const uint8_t in = eng.motion[i].fade_in, out = eng.motion[i].fade_out;
-        undo_mark();
-        eng.motion[i] = eng.motion[ui.cl];       /* (its fades are its own) */
-        eng.motion[i].fade_in = in;
-        eng.motion[i].fade_out = out;
-        ui.dirty = 1;
-        put_n(put(t, "TO CLUSTER "), (int32_t)i + 1);
-        app_say("MOTION COPIED", t);
-        return;
-    }
-    ui.cl = (uint8_t)i;
-    ui.redraw = 1;
-    put_n(t, (int32_t)i + 1);
+    put_n(t, (i >= DRONE_OSCS ? ui.cl : ui.osc) + 1);
     if (ann_on())
-        ann_say("CLUSTER", t, ANN_NOW);
+        ann_say(i >= DRONE_OSCS ? "DRONE" : "OSC", t, ANN_NOW);
 }
 
-/* CHORD: every key is a note. With SEL, and a chord going inside one cluster: then on to the next cluster */
+/* CHORD: every key is a note */
 static void chord_key(uint32_t k)
 {
     char t[24], *p;
@@ -720,9 +822,9 @@ static void chord_key(uint32_t k)
     p = put_name(t, ui.chord_note * 100);
     *p++ = ' ';
     put(p, drone_chord_name(set.chord));
-    if (inside() && sel()) {
+    if (one_drone() && then_next()) {            /* and on to the next drone */
         ui.cl = (uint8_t)((ui.cl + 1u) % DRONE_CLUSTERS);
-        ui.chord_note = -128;                    /* (the knobs would change the wrong one) */
+        ui.chord_note = -128;                    /* (or the knobs would change the wrong one) */
     }
     if (ann_on())
         ann_say(t, 0, ANN_NOW);
@@ -730,7 +832,7 @@ static void chord_key(uint32_t k)
 
 static uint32_t solo_of(uint32_t i)              /* the solo that white key i asks for on this page; 0 none */
 {
-    return ui.page == PG_ZOOM && i < DRONE_OSCS ? 1u + ui.cl * DRONE_OSCS + i : ui.page == PG_MOTION ? DRONE_SOLO_CLUSTER + i : 0u;
+    return ui.page == PG_ZOOM && i < DRONE_OSCS ? 1u + ui.cl * DRONE_OSCS + i : 0u;
 }
 
 static void punches_off(void)
@@ -760,19 +862,16 @@ static void key_change(uint32_t k, int down, uint32_t now)
     }
     for (i = 0; down && i < 8u; i++) {
         const uint32_t solo = solo_of(i);
-        if (WHITE[i] != k || (ui.page != PG_ZOOM && ui.page != PG_MOTION))
+        if (WHITE[i] != k || ui.page != PG_ZOOM)
             continue;
         ui.pick_keys |= 1u << k;
-        if (solo && latching() && !sel()) {      /* with ARP: alone until it's pressed again */
+        if (solo && latching()) {      /* with ARP: alone until it's pressed again */
             ui.solo_lock = (uint8_t)(ui.solo_lock == solo ? 0u : solo);
             ui.latch_used = 1;
         } else if (ui.solo_lock && solo)
             ui.solo_lock = (uint8_t)(ui.solo_lock == solo ? 0u : solo);     /* it follows where you go */
-        if (ui.page == PG_ZOOM)
-            zoom_key(i);
-        else
-            motion_key(i);
-        if (ui.solo_lock && !solo_of(i))         /* (7 and 8 in the zoom: another cluster) */
+        zoom_key(i);
+        if (ui.solo_lock && !solo_of(i))         /* (7 and 8: another drone) */
             ui.solo_lock = 0;
         return;
     }
@@ -789,7 +888,7 @@ static void key_change(uint32_t k, int down, uint32_t now)
                     eng.edit[i].on ^= 1u;
                     ui.dirty = 1;
                     if (ann_on())
-                        ann_say(eng.edit[i].on ? "CLUSTER ON" : "CLUSTER OFF", 0, ANN_NOW);
+                        ann_say(eng.edit[i].on ? "DRONE ON" : "DRONE OFF", 0, ANN_NOW);
                 }
                 ui.redraw = 1;
             }
@@ -798,6 +897,12 @@ static void key_change(uint32_t k, int down, uint32_t now)
         if (WHITE[8u + i] == k) {
             if (down)
                 scene_key(i);
+            else if (ui.save_key == i + 1u) {    /* let go too soon: nothing is written */
+                char t[20];
+                ui.save_key = 0;
+                scene_name(t, i);
+                app_say("HOLD IT TO WRITE OVER", t);
+            }
             return;
         }
     }
@@ -836,7 +941,7 @@ static void keys_held(void)                      /* pressure: the touchplates an
     const uint32_t play = ui.keys & ~ui.pick_keys, now = plat_ms();
     uint32_t i, solo = ui.solo_lock;
     for (i = 0; i < 8u; i++)                     /* a picking key held past a tap: that one alone */
-        if (solo_of(i) && !sel() && (ui.keys & ui.pick_keys) >> WHITE[i] & 1u && now - ui.down_at[WHITE[i]] > 220u)
+        if (solo_of(i) && (ui.keys & ui.pick_keys) >> WHITE[i] & 1u && now - ui.down_at[WHITE[i]] > 220u)
             solo = solo_of(i);
     if (solo != eng.solo) {
         eng.solo = (uint8_t)solo;
@@ -871,11 +976,14 @@ static void button(uint32_t b)
     case B_HOME: ui.saving = 0; page_to(PG_CLUSTER); break;
     case B_EDIT: page_to(ui.page == PG_ZOOM ? PG_CLUSTER : PG_ZOOM); break;
     case B_PLAY: page_to(ui.page == PG_PERFORM ? PG_CLUSTER : PG_PERFORM); break;
-    case B_FX: page_to(ui.page == PG_FX ? PG_FX2 : PG_FX); break;
+    case B_FX: page_to(ui.page == PG_FX ? PG_CLUSTER : PG_FX); break;
     case B_LFO: page_to(ui.page == PG_MOTION ? PG_CLUSTER : PG_MOTION); break;
     case B_SEQ: page_to(ui.page == PG_CHORD ? PG_CLUSTER : PG_CHORD); break;
     case B_ENV: page_to(ui.page == PG_FADE ? PG_CLUSTER : PG_FADE); break;
-    case B_REC: undo_go(!sel()); return;
+    case B_REC:                                  /* a tap undoes, when it's let go; held, it redoes */
+        ui.rec_at = now;
+        ui.rec_done = 0;
+        return;
     case B_GLO: page_to(ui.page == PG_SETUP ? PG_CLUSTER : PG_SETUP); break;
     case B_SAVE:
         ui.saving ^= 1u;
@@ -890,7 +998,7 @@ static void button(uint32_t b)
         ui.name_at = 0;
         ui.idea = (uint8_t)now;
         if (ann_on())
-            ann_say("SAVE. PRESS A SCENE KEY. SAVE AGAIN CANCELS", 0, ANN_NOW);
+            ann_say("SAVE. HOLD A SCENE KEY. SAVE AGAIN CANCELS", 0, ANN_NOW);
         return;
     case B_OCTDN: octave_step(-1); return;
     case B_OCTUP: octave_step(1); return;
@@ -908,24 +1016,29 @@ static void button(uint32_t b)
         return;
     default: return;
     }
-    ui.peek_b = (uint8_t)b;                      /* held from here on, it's only a look */
+    ui.peek_b = (uint8_t)b;                      /* held while a knob is turned, it's only a visit */
     ui.peek_from = from;
     ui.peek_at = now;
+    ui.turned = 0;
 }
 
 static void button_up(uint32_t b)
 {
     if (b == B_SEL)
         ui.redraw = 1;
-    else if (b == B_ARP && !ui.latch_used) {     /* a tap: every punch-in latches, or none and all let go */
-        ui.latch ^= 1u;
+    else if (b == B_REC) {
+        if (!ui.rec_done)
+            undo_go(1);
+        ui.rec_at = 0;
+    } else if (b == B_ARP && !ui.latch_used) {     /* a tap: every punch-in latches, or none and all let go */
+        ui.latch = !(ui.latch || ui.punch_on || ui.solo_lock);     /* (anything latched: a tap always lets go) */
         if (!ui.latch) {
             punches_off();
             ui.solo_lock = 0;
         }
         app_say(ui.latch ? "LATCH ON" : "LATCH OFF", ui.latch ? "EFFECT KEYS STAY" : "ALL EFFECTS LET GO");
     } else if (b == ui.peek_b && ui.peek_at) {
-        if (plat_ms() - ui.peek_at > 400u && ui.page != ui.peek_from)
+        if (ui.turned && ui.page != ui.peek_from)
             page_to(ui.peek_from);
         ui.peek_at = 0;
     }
@@ -952,44 +1065,50 @@ static void input(void)
         if (ch >> k & 1u)
             key_change(k, (int)(keys >> k & 1u), now);
     keys_held();
+    if (ui.rec_at && !ui.rec_done && now - ui.rec_at > 500u) {
+        ui.rec_done = 1;
+        undo_go(0);
+    }
+    if (ui.save_key) {
+        if (now - ui.save_at >= SAVE_HOLD) {
+            k = ui.save_key - 1u;
+            ui.save_key = 0;
+            scene_save(k);
+        } else
+            ui.redraw = 1;                       /* (the bar fills) */
+    }
     e = plat_enc(EN_SELECT);
-    if (e) {
+    if (e) {                                     /* 1 .. 8 and ALL; in OSC ZOOM 1 .. 6 and ALL */
+        const int zoom = ui.page == PG_ZOOM;
+        const int32_t most = zoom ? DRONE_OSCS : DRONE_CLUSTERS;
+        const int32_t at = clamp((zoom ? (ui.osc_all ? most : ui.osc) : ui.all ? most : ui.cl) + e, 0, most);
         char t[4];
-        if (ui.page == PG_ZOOM)
-            ui.osc = (uint8_t)clamp(ui.osc + e, 0, DRONE_OSCS - 1);
-        else
-            ui.cl = (uint8_t)clamp(ui.cl + e, 0, DRONE_CLUSTERS - 1);
+        if (at < most)
+            *(zoom ? &ui.osc : &ui.cl) = (uint8_t)at;
+        *(zoom ? &ui.osc_all : &ui.all) = (uint8_t)(at == most);
+        if (ui.page == PG_CHORD) {               /* where the chord goes: over all, or into one */
+            set.chord_how = (uint8_t)((set.chord_how & ~4u) | (ui.all ? 0u : 4u));
+            set_touched();
+        }
         if (ui.solo_lock)
-            ui.solo_lock = (uint8_t)solo_of(ui.page == PG_ZOOM ? ui.osc : ui.cl);
+            ui.solo_lock = (uint8_t)(ui.osc_all ? 0u : solo_of(ui.osc));
         ui.chord_note = -128;
+        ui.turned = 1;
         ui.redraw = 1;
-        put_n(t, (ui.page == PG_ZOOM ? ui.osc : ui.cl) + 1);
+        put_n(t, at + 1);
         if (ann_on())
-            ann_say(ui.page == PG_ZOOM ? "OSC" : "CLUSTER", t, ANN_NOW);
-    }
-    e = plat_enc(EN_PRESET);
-    if (e) {
-        gesture(200u);
-        cl()->table = (uint8_t)clamp(cl()->table + e, 0, SPREAD_TABLE_COUNT - 1);
-        ui.dirty = 1;
-        app_say("SPREAD TABLE", drone_spread_name(cl()->table));
-    }
-    e = plat_enc(EN_ALGO);
-    if (e) {
-        uint8_t *w = sel() ? &cl()->wave_b : &cl()->wave_a;
-        gesture(201u);
-        *w = (uint8_t)clamp(*w + e, 0, DRONE_WAVES - 1);
-        ui.dirty = 1;
-        app_say(sel() ? "WAVE B" : "WAVE A", drone_wave_name(*w));
+            ann_say(at == most ? (zoom ? "ALL SIX" : "ALL DRONES") : zoom ? "OSC" : "DRONE", at == most ? 0 : t, ANN_NOW);
     }
     for (k = 0; k < 4u; k++)
         knob_turn(k, plat_enc((int)(EN_K1 + k)));
+    knob_turn(4u, plat_enc(EN_PRESET));
+    knob_turn(5u, plat_enc(EN_ALGO));
 }
 void app_input_only(void) { input(); }
 
 static void lights(void)
 {
-    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_FX, B_SEQ, B_ENV};
+    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_SEQ, B_ENV};
     uint32_t i, k = 0, dk = 0, b = 1u << PB[ui.page];
     const uint32_t blink = plat_ms() >> 8 & 1u, db = 1u << B_HOME | 1u << B_EDIT | 1u << B_PLAY | 1u << B_FX | 1u << B_LFO
                    | 1u << B_GLO | 1u << B_SAVE | 1u << B_SEQ | 1u << B_ARP | 1u << B_SEL
@@ -1013,7 +1132,7 @@ static void lights(void)
         return;
     }
     for (i = 0; i < 8u; i++) {
-        const int on = ui.page == PG_ZOOM ? i == ui.osc : ui.page == PG_MOTION ? i == ui.cl : eng.edit[i].on || eng.touch[i];
+        const int on = ui.page == PG_ZOOM ? i == ui.osc || (ui.osc_all && i < DRONE_OSCS) : eng.edit[i].on || eng.touch[i];
         *(on ? &k : &dk) |= 1u << WHITE[i];
         *(i == ui.scene || i + 1u == ui.blended ? &k : &dk) |= 1u << WHITE[8u + i];
     }
@@ -1024,45 +1143,98 @@ static void lights(void)
 }
 
 /* ---- the screen: a title (0-29), the picture (30-149), the scope (150-181), the knobs (182-239) ---- */
+#define C_QUIET RGB(122, 122, 132)               /* there, but not what you're looking at: still 3:1 on a card */
 static uint16_t shade(uint16_t c, uint32_t q)    /* c at q / 16 */
 {
     uint32_t r = (c >> 11) * q >> 4, g = (c >> 5 & 63u) * q >> 4, b = (c & 31u) * q >> 4;
     return (uint16_t)(r << 11 | g << 5 | b);
 }
 
+static const char *const SHORT[DRONE_PUNCHES] = {"XFM", "RING", "SUB1", "SUB2", "SWRM", "FILT", "FRZ", "SPIN", "SAG", "MUT", "STOP"};
+
+/* what is on that you may have forgotten: the latched effects, a solo, a locked SEL, an octave. "" when nothing is */
+static void status_text(char *p)
+{
+    uint32_t i, n = 0;
+    *p = 0;
+    if (ui.solo_lock)
+        p = put(p, "SOLO ");
+    if (ui.sel_lock)
+        p = put(p, "SEL ");
+    for (i = 0; i < DRONE_PUNCHES; i++)
+        if (ui.punch_on >> i & 1u && n++ < 3u)
+            p = put(put(p, SHORT[i]), " ");
+    if (n > 3u)
+        p = put_n(put(p, "+"), (int32_t)n - 3);
+    if (set.octave)
+        put_sgn(put(p, "OCT "), set.octave);
+}
+
+static int dev_build(void)                       /* "0.5-dev": the load shows. A release's is only on SETUP */
+{
+    const char *v = APP_VERSION;
+    while (*v && *v != '-')
+        v++;
+    return *v != 0;
+}
+
 static void draw_title(void)
 {
-    char t[24], *p;
-    int32_t x;
+    char t[40], *p;
+    int32_t left = 0, w;
+    const int marked = !ui.saving && (ui.page == PG_ZOOM || ui.page == PG_CHORD);
     cv_begin(240, 30, C_BLACK);
-    if (ui.msg_until) {
-        x = cv_text(6, 1, &FONT_T, ui.msg[0], C_GRAY);
-        (void)x;
-        cv_text(6, 13, &FONT_B, ui.msg[1], C_WHITE);
-    } else if (ui.hot) {
-        cv_text(6, 1, &FONT_T, "PUNCH-IN", C_GRAY);
-        cv_text(6, 13, &FONT_B, PUNCH[ui.hot - 1u], C_HI);
+    if (ui.msg_until || ui.hot) {
+        cv_text(6, 1, &FONT_T, ui.msg_until ? ui.msg[0] : "EFFECT", C_GRAY);
+        left = cv_text(6, 13, &FONT_B, ui.msg_until ? ui.msg[1] : PUNCH[ui.hot - 1u], ui.msg_until ? C_WHITE : C_HI);
     } else {
         p = put(t, ui.saving ? "SAVE AS" : PAGE[ui.page]);
         if (ui.saving) {
-        } else if (ui.page == PG_CLUSTER || ui.page == PG_ZOOM) {
+        } else if (ui.page == PG_CLUSTER && ui.all) {
+            put(t, "ALL DRONES");
+        } else if (ui.page == PG_CLUSTER || ui.page == PG_MOTION || ui.page == PG_FADE) {
             *p++ = ' ';
-            p = put_n(p, ui.cl + 1);
-            if (ui.page == PG_ZOOM) {
-                *p++ = '.';
+            if (ui.all)
+                put(p, "ALL");
+            else
+                put_n(p, ui.cl + 1);
+        } else if (ui.page == PG_ZOOM) {
+            p = put_n(put(t, "OSC "), ui.cl + 1);
+            *p++ = '.';
+            if (ui.osc_all)
+                put(p, "ALL");
+            else
                 put_n(p, ui.osc + 1);
-            }
         }
-        cv_text(6, 3, &FONT_M, t, ui.page <= PG_ZOOM && !ui.saving ? HUE[ui.cl] : C_HI);
+        cv_text(6, 3, &FONT_M, t, (ui.page == PG_ZOOM || (ui.page == PG_CLUSTER && !ui.all)) && !ui.saving ? HUE[ui.cl] : C_HI);
+    }
+    /* the right side stays: which scene (or, where the keys don't play, what they do), and what is on */
+    if (marked)
+        put(t, ui.page == PG_ZOOM ? "KEYS PICK" : "KEYS: NOTES");
+    else {
         p = put(put(put_n(t, ui.scene + 1), " "), scenes[ui.scene].name);
         if (ui.dirty)
             put(p, "*");
-        cv_text(234 - text_w(&FONT_T, t), 3, &FONT_T, t, C_GRAY);
-        p = put(t, ui.blended ? "HALFWAY" : eng.shed ? "LIGHT " : two_cores && plat_cpu2_on() ? "2 CORES " : "1 CORE ");
-        if (!ui.blended)
-            put(put_n(p, (int32_t)plat_cpu_pct()), "%");
-        cv_text(234 - text_w(&FONT_T, t), 16, &FONT_T, t, eng.shed ? C_HI : C_DIM);
     }
+    w = text_w(&FONT_T, t);
+    if (234 - w > left + 6) {
+        if (marked)
+            cv_rect(230 - w, 1, w + 8, 13, C_HI);
+        cv_text(234 - w, marked ? 1 : 3, &FONT_T, t, marked ? C_BLACK : C_GRAY);
+    }
+    status_text(t);
+    if (eng.shed)
+        put(t, "LIGHT");                         /* the chip is over its limit: oscillators given up */
+    if (ui.blended && !t[0])
+        put(t, "HALFWAY");
+    if (ui.page == PG_SETUP || (!t[0] && dev_build())) {
+        p = put(t, two_cores && plat_cpu2_on() ? "2 CORES " : "1 CORE ");
+        put(put_n(p, (int32_t)plat_cpu_pct()), eng.shed ? "% LIGHT" : "%");
+        w = 1;
+    } else
+        w = 0;
+    if (234 - text_w(&FONT_T, t) > left + 6)
+        cv_text(234 - text_w(&FONT_T, t), 16, &FONT_T, t, w && !eng.shed ? C_DIM : C_HI);
     cv_blit(0, 0);
 }
 
@@ -1072,7 +1244,7 @@ static void draw_field(uint32_t from, uint32_t rows)
     uint32_t n, i;
     cv_begin(240, rows * 15u, C_BLACK);
     for (n = from; n < from + rows; n++) {
-        const int32_t y = (int32_t)(n - from) * 15, me = n == ui.cl;
+        const int32_t y = (int32_t)(n - from) * 15, me = ui.page == PG_CLUSTER && (ui.all || n == ui.cl);
         const float amp = eng.ctl.gate[n] + eng.ctl.swell[n] * 0.6f;
         char t[4];
         if (me)
@@ -1087,7 +1259,7 @@ static void draw_field(uint32_t from, uint32_t rows)
             const float lv = (eng.ctl.gl[s] + eng.ctl.gr[s]) * amp * 22.0f;
             const int32_t x = 18 + (int32_t)((eng.ctl.oct[s] + eng.ctl.bend_oct + 7.0f) * 18.0f);
             const int32_t h = 1 + clamp((int32_t)lv, 0, 6);
-            const int zoom = ui.page == PG_ZOOM && me && i == ui.osc;
+            const int zoom = 0;
             cv_rect(clamp(x, 18, 230), y + 7 - h, zoom ? 4 : 3, 2 * h + 1, zoom ? C_WHITE : lv > 0.4f ? HUE[n] : shade(HUE[n], 7));
         }
     }
@@ -1105,7 +1277,7 @@ static void draw_zoom(void)
     for (i = 0; i < DRONE_OSCS; i++) {
         const osc_param_t *q = &c->osc[i];
         const uint32_t s = ui.cl * DRONE_OSCS + i;
-        const int me = i == ui.osc, alone = eng.solo == s + 1u, dim = eng.solo && !alone;
+        const int me = ui.osc_all || i == ui.osc, alone = eng.solo == s + 1u, dim = eng.solo && !alone;
         const uint16_t hue = dim ? shade(HUE[ui.cl], 5) : me ? HUE[ui.cl] : shade(HUE[ui.cl], 11);
         const uint32_t wa = q->wave < DRONE_WAVES ? q->wave : c->wave_a, wb = q->wave < DRONE_WAVES ? q->wave : c->wave_b;
         const int16_t *a = mem.tab[wa][2], *b = mem.tab[wb][2];
@@ -1145,8 +1317,8 @@ static void draw_motion(void)
     cv_begin(240, 120, C_BLACK);
     for (i = 0; i < DRONE_CLUSTERS; i++) {
         const motion_t *m = &eng.motion[i];
-        const int me = i == ui.cl, alone = eng.solo == DRONE_SOLO_CLUSTER + i, dim = eng.solo && !alone;
-        const uint16_t hue = dim ? shade(HUE[i], 5) : me ? HUE[i] : shade(HUE[i], 11);
+        const int me = ui.all || i == ui.cl;
+        const uint16_t hue = me ? HUE[i] : shade(HUE[i], 11);
         const int32_t x = 1 + (int32_t)i * 30, h = (int32_t)(drone_rate_hz(m->rate) * 100.0f + 0.5f);
         const uint8_t *d = &m->morph;
         int32_t y, last = 0, q;
@@ -1167,7 +1339,7 @@ static void draw_motion(void)
             last = y;
         }
         q = x + 2 + (int32_t)(eng.ctl.lfo[i] >> 16) * 21 / 65536;
-        cv_rect(q, 35 - (int32_t)(eng.ctl.lfo_v[i] * 10.5f), 4, 4, dim ? C_DIM : C_WHITE);
+        cv_rect(q, 35 - (int32_t)(eng.ctl.lfo_v[i] * 10.5f), 4, 4, C_WHITE);
         p = put_n(t, h / 100);
         *p++ = '.';
         *p++ = (char)('0' + h / 10 % 10);
@@ -1187,26 +1359,34 @@ static void draw_motion(void)
 static void draw_chord(void)
 {
     static const uint8_t UP[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
-    const uint32_t m = drone_chord_mask(set.chord), n = inside() ? DRONE_OSCS : DRONE_CLUSTERS;
+    const uint32_t m = drone_chord_mask(set.chord), n = one_drone() ? DRONE_OSCS : DRONE_CLUSTERS;
     const int32_t w = 240 / (int32_t)n, root = ui.chord_note;
     uint32_t i;
     int32_t x;
     char t[28], *p = t;
     cv_begin(240, 120, C_BLACK);
-    if (root != -128) {
+    if (root != -128 && !one_drone()) {
         p = put_name(t, root * 100);
         *p++ = ' ';
         put(p, drone_chord_name(set.chord));
         cv_text(6, 4, &FONT_L, t, C_HI);
-    } else {
-        cv_text(6, 6, &FONT_M, "PRESS A KEY", C_HI);
-        cv_text(134, 14, &FONT_T, "FOR THE ROOT", C_GRAY);
+    } else {                                     /* into one: which, with the chord beside it once there is one */
+        put_n(put(t, root == -128 ? "PRESS A KEY: DRONE " : "DRONE "), ui.cl + 1);
+        if (!one_drone())
+            put(t, "PRESS A KEY: ALL 8");
+        x = cv_text(6, 8, &FONT_M, t, one_drone() ? HUE[ui.cl] : C_HI);
+        if (root != -128) {
+            p = put_name(t, root * 100);
+            *p++ = ' ';
+            put(p, drone_chord_name(set.chord));
+            cv_text(x + 10, 8, &FONT_M, t, C_HI);
+        }
     }
     for (i = 0; i < n; i++) {                    /* what's there now, wherever it came from */
-        const cluster_t *c = inside() ? cl() : &eng.edit[i];
-        const int32_t ct = inside() ? c->root_ct + c->osc[i].offset_st * 100 + c->osc[i].fine_ct
+        const cluster_t *c = one_drone() ? cl() : &eng.edit[i];
+        const int32_t ct = one_drone() ? c->root_ct + c->osc[i].offset_st * 100 + c->osc[i].fine_ct
                          + (int32_t)(kSpreadTables[c->table][i] * (float)c->spread * (float)eng.master.tension * (1200.0f / (127.0f * 64.0f))) : c->root_ct;
-        const uint16_t hue = HUE[inside() ? ui.cl : i];
+        const uint16_t hue = HUE[one_drone() ? ui.cl : i];
         x = (int32_t)i * w;
         cv_rect(x + 1, 42, w - 2, 34, C_LINE);
         cv_rect(x + 1, 42, w - 2, 2, c->on ? hue : C_DIM);
@@ -1234,7 +1414,7 @@ static void draw_fades(void)
     uint32_t i;
     cv_begin(240, 120, C_BLACK);
     for (i = 0; i < DRONE_CLUSTERS; i++) {
-        const int me = i == ui.cl;
+        const int me = ui.all || i == ui.cl;
         const int32_t x = 1 + (int32_t)i * 30, in = (int32_t)drone_fade_at(eng.motion[i].fade_in, 0), out = (int32_t)drone_fade_at(eng.motion[i].fade_out, 1);
         const int32_t h = (int32_t)(eng.ctl.gate[i] * 40.0f + 0.5f), top = x + 2 + in;
         const uint16_t hue = me ? HUE[i] : shade(HUE[i], 11);
@@ -1278,8 +1458,10 @@ static void draw_save(void)
         const int32_t y = 38 + (int32_t)(i % 4u) * 20;
         x = 4 + (int32_t)(i / 4u) * 118;
         cv_rect(x, y, 115, 18, i == ui.scene ? shade(C_AMB, 7) : C_LINE);
+        if (ui.save_key == i + 1u)
+            cv_rect(x, y, clamp((int32_t)(plat_ms() - ui.save_at) * 115 / (int32_t)SAVE_HOLD, 0, 115), 18, C_HI);
         scene_name(t, i);
-        cv_text(x + 5, y + 3, &FONT_T, t, i == ui.scene ? C_WHITE : C_GRAY);
+        cv_text(x + 5, y + 3, &FONT_T, t, ui.save_key == i + 1u ? C_BLACK : i == ui.scene ? C_WHITE : C_GRAY);
     }
     cv_blit(0, 30);
 }
@@ -1288,7 +1470,6 @@ static void draw_perform(uint32_t half)          /* the key map: what each key d
 {
     uint32_t i;
     char t[24];
-    static const char *const SHORT[DRONE_PUNCHES] = {"XFM", "RING", "-1", "-2", "SWRM", "FILT", "FRZ", "SPIN", "SAG", "MUT", "STOP"};
     cv_begin(240, 60, C_BLACK);
     if (!half) {                                 /* the punch-ins, over the plates they sit between */
         for (i = 0; i < DRONE_PUNCHES; i++) {
@@ -1318,26 +1499,23 @@ static void draw_perform(uint32_t half)          /* the key map: what each key d
 
 static void draw_scope(void)
 {
-    char t[64], *p;
     int32_t i, at = 0, y, last;
     cv_begin(240, 32, C_BLACK);
     if (ui.saving)
-        cv_text(6, 1, &FONT_T, "PRESS A SCENE KEY TO KEEP IT    SAVE: CANCEL", C_GRAY);
-    else if (ui.page == PG_FADE)
-        cv_text(6, 1, &FONT_T, "FADES: ALL EIGHT    HOLD SEL: ONLY THIS ONE", C_GRAY);
-    else if (ui.page == PG_ZOOM)
-        cv_text(6, 1, &FONT_T, ui.solo_lock ? "SOLO STAYS: SAME KEY LETS GO    7 8 CLUSTER" : "KEYS 1-6 PICK, HOLD: SOLO    7 8 CLUSTER", C_GRAY);
-    else if (ui.page == PG_MOTION)
-        cv_text(6, 1, &FONT_T, "MORPH PAN LEVEL PITCH      HOLD A KEY: SOLO", C_GRAY);
-    else if (ui.page == PG_CHORD)
-        cv_text(6, 1, &FONT_T, !inside() ? "ONE NOTE OF THE CHORD TO EACH DRONE" : "SELECT: WHICH DRONE    SEL+KEY: THEN THE NEXT", C_GRAY);
-    else if (ui.page == PG_CLUSTER) {
-        const cluster_t *c = cl();
-        p = put(t, drone_spread_name(c->table));
-        p = put(p, "   ");
-        put(put(put(p, drone_wave_name(c->wave_a)), " > "), drone_wave_name(c->wave_b));
-        cv_text(6, 1, &FONT_T, t, C_GRAY);
-    }
+        cv_text(6, 1, &FONT_T, "HOLD A SCENE KEY TO WRITE OVER IT   SAVE: CANCEL", C_GRAY);
+    else
+        for (i = 0; i < 2; i++) {                /* left PRESETS, right ALGORITHM, as on the panel */
+            const uint32_t id = param_at(4u + (uint32_t)i, sel());
+            const int hot = ui.knob_hot == 5 + i;
+            knob_t kn;
+            int32_t x = 6 + i * 122;
+            if (id == P_NONE)
+                continue;
+            param_show(id, &kn);
+            if (text_w(&FONT_T, kn.name) + text_w(&FONT_T, kn.val) + 6 < 114)
+                x = cv_text(x, 1, &FONT_T, kn.name, hot ? C_WHITE : C_GRAY) + 5;
+            cv_text(x, 1, &FONT_T, kn.val, hot ? C_WHITE : C_AMB);
+        }
     {   /* from a rise through zero, so it stands still; as tall as it can be, up to eight times */
         int8_t w[DRONE_SCOPE];
         const uint32_t from = eng.scope_at;
@@ -1364,23 +1542,49 @@ static void draw_scope(void)
 
 static void draw_knobs(void)
 {
+    static const char *const NAME[4] = {"PLACE", "LETTER", "IDEAS", "CLEAR"};
     uint32_t k;
     cv_begin(240, 58, C_BLACK);
     for (k = 0; k < 4u; k++) {
         const int32_t x = 2 + (int32_t)k * 60;
-        const int hot = ui.knob_hot == k + 1u;
-        knob_t kn;
+        const int hot = ui.knob_hot == k + 1u, second = sel() && two_rows();
+        const uint32_t id = param_at(k, second), other = param_at(k, !second);
         const felucca_font_t *f = &FONT_B;
-        knob_get(k, &kn);
-        cv_rect(x, 0, 57, 56, C_LINE);
-        cv_text(x + 4, 4, &FONT_T, kn.name, C_GRAY);
-        if (text_w(f, kn.val) > 51)
-            f = &FONT_T;
-        cv_text(x + 4, f == &FONT_T ? 25 : 22, f, kn.val, hot ? C_WHITE : C_HI);
-        if (kn.frac != 255u) {
-            cv_rect(x + 4, 47, 49, 3, C_DIM);
-            cv_rect(x + 4, 47, (int32_t)kn.frac * 49 / 127, 3, hot ? C_WHITE : C_AMB);
+        knob_t kn;
+        if (ui.saving) {
+            kn.name = NAME[k];
+            kn.mixed = 0;
+            kn.frac = 255;
+            put(kn.val, k == 2u ? "TURN" : "TURN >");
+            if (k == 0u)
+                put_n(kn.val, ui.name_at + 1);
+            else if (k == 1u) {
+                kn.val[0] = ui.name[ui.name_at];
+                kn.val[1] = 0;
+                if (!kn.val[0] || kn.val[0] == ' ')
+                    put(kn.val, "SPACE");
+            }
+        } else
+            param_show(id, &kn);
+        cv_rect(x, 0, 57, 57, C_LINE);
+        if (second)
+            cv_rect(x, 0, 57, 2, C_AMB);
+        cv_text(x + 4, 3, &FONT_T, kn.name, C_GRAY);
+        {
+            const int about = kn.mixed && PARAM[id].reads < R_LIST;
+            const int32_t in = x + 4 + (about ? 9 : 0);
+            if (text_w(f, kn.val) > x + 55 - in)
+                f = &FONT_T;
+            if (about)                           /* (the small face has no ~) */
+                cv_text(x + 3, 17, &FONT_B, "~", C_GRAY);
+            cv_text(in, f == &FONT_T ? 20 : 17, f, kn.val, hot ? C_WHITE : C_HI);
         }
+        if (kn.frac != 255u) {
+            cv_rect(x + 4, 38, 49, 3, C_DIM);
+            cv_rect(x + 4, 38, (int32_t)kn.frac * 49 / 127, 3, hot ? C_WHITE : C_AMB);
+        }
+        if (!ui.saving && two_rows())            /* what SEL would bring (or take back to) */
+            cv_text(x + 4, 44, &FONT_T, PARAM[other].name, C_QUIET);
     }
     cv_blit(0, 182);
 }
@@ -1392,7 +1596,7 @@ void app_ui_init(void)
     ui.scene = set.scene;
     ui.chord_note = -128;
     ui.redraw = 1;
-    app_say("TAP A WHITE KEY", "8 DRONES, LEFT TO RIGHT");
+    app_say("TAP A WHITE KEY", "8 DRONES");
     ui.msg_until = plat_ms() + 5000u;
 }
 
@@ -1469,6 +1673,14 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "cluster")) *got = ui.cl + 1;
     else if (!strcmp(what, "osc")) *got = ui.osc + 1;
     else if (!strcmp(what, "solo")) *got = eng.solo;
+    else if (!strcmp(what, "vol_fast")) *got = cl()->vol > 40 && cl()->vol < 60;
+    else if (!strcmp(what, "vol")) *got = cl()->vol;
+    else if (!strcmp(what, "all")) *got = ui.all;
+    else if (!strcmp(what, "osc_all")) *got = ui.osc_all;
+    else if (!strncmp(what, "spread", 6) && what[6]) *got = eng.edit[(what[6] - '1') & 7].spread;
+    else if (!strncmp(what, "shape", 5)) *got = eng.motion[(what[5] - '1') & 7].shape;
+    else if (!strcmp(what, "pan")) *got = cl()->osc[ui.osc].pan;
+    else if (!strcmp(what, "chord")) *got = set.chord;
     else if (!strcmp(what, "undos")) *got = hist_at;
     else if (!strcmp(what, "echo")) *got = (int)(drone_echo_ms(eng.extra.echo) + 0.5f);
     else if (!strncmp(what, "fadein", 6)) *got = (int)drone_fade_at(eng.motion[(what[6] - '1') & 7].fade_in, 0);
@@ -1477,8 +1689,8 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "latch")) *got = ui.latch;
     else if (!strcmp(what, "latched")) *got = ui.punch_on;
     else if (!strcmp(what, "sel")) *got = sel();
-    else if (!strcmp(what, "rate")) *got = mo()->rate;
-    else if (!strcmp(what, "level")) *got = mo()->level;
+    else if (!strcmp(what, "rate")) *got = eng.motion[ui.cl].rate;
+    else if (!strcmp(what, "level")) *got = eng.motion[ui.cl].level;
     else if (!strncmp(what, "root", 4) && what[4]) *got = eng.edit[(what[4] - '1') & 7].root_ct;
     else if (!strncmp(what, "level", 5)) *got = eng.motion[(what[5] - '1') & 7].level;
     else if (!strncmp(what, "tone", 4)) *got = cl()->osc[(what[4] - '1') % 6].offset_st;

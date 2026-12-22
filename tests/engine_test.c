@@ -112,10 +112,6 @@ int main(int argc, char **argv)
         for (j = 0; j < 79000; j++) df += (x0[j] - x1[j]) * (x0[j] - x1[j]);
         df = sqrt(df / 79000);
         sprintf(b, "%s: %.1f dB louder, %.0f%% of the sound changed", i ? "ring mod" : "chorus", 20 * log10(rms / r0), 100 * df / r0); ok(fabs(20 * log10(rms / r0)) < 3 && df / r0 > 0.1 && pk < 0.95, b); }
-    /* one cluster alone */
-    d.solo = 0; drone_init(&d, &md); drone_scene_factory(1, &s); drone_scene_recall(&d, &s, 0.1f); run(&d, 2, 0, 0, 0); d.solo = DRONE_SOLO_CLUSTER + 6; run(&d, 1, 0, 0, 0);
-    { int n = 0, m = 0; for (j = 0; j < 48; j++) if (d.frame->osc[j].gl + d.frame->osc[j].gr > 20) { n++; m += j / 6 == 6; } ok(n == 6 && m == 6, "solo a cluster: its six and no others"); }
-    d.solo = 0; run(&d, 0.5, 0, 0, 0); { int n = 0; for (j = 0; j < 48; j++) n += d.frame->osc[j].gl + d.frame->osc[j].gr > 20; ok(n == 24, "let go: the four latched ones again"); }
     /* movement: each depth does its own thing */
     for (i = 0; i < 4; i++) { static const char *W[4] = {"morph", "pan", "level", "pitch"}; int lo = 1 << 30, hi = 0, v; long nn; drone_init(&d, &md); drone_scene_factory(0, &s); memset(s.motion, 0, sizeof s.motion); s.master.drift = 0; s.master.motion = 64;
         s.motion[0].rate = 100; (&s.motion[0].morph)[i] = 127; s.cluster[0].morph = 64; drone_scene_recall(&d, &s, 0); run(&d, 3, 0, 0, 0);

@@ -119,11 +119,11 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
     <section>
       <h2>Shaping it</h2>
       <ul>
-        <li><b>Chords:</b> press <b>SEQ</b>. The keys become a piano: one press tunes all eight drones to a chord. KNOB 1 picks the chord, KNOB 3 puts it inside one drone instead.</li>
-        <li><b>Latch:</b> hold <b>ARP</b> and press a black key, and it stays on. Press the key again to let go. Tap ARP by itself to make every black key on/off.</li>
-        <li><b>Pages:</b> <b>EDIT</b> each oscillator, <b>LFO</b> motion, <b>FX</b> effects (again for chorus and grain), <b>PLAY</b> perform, <b>GLO</b> setup. Tap to stay, hold to look. Double-tap <b>SEL</b> to lock the knobs' second row.</li>
-        <li><b>SELECT</b> picks a cluster, <b>PRESETS</b> its spread table, <b>ALGORITHM</b> its waves. <b>SAVE</b>, name it with the knobs if you like, then press a scene key.</li>
-        <li><b>REC</b> undoes the last change, up to 14 back; <b>SEL + REC</b> redoes. <b>ENV</b> sets how slowly drones come and go.</li>
+        <li><b>SELECT</b> chooses a drone, or <b>ALL</b> past the eighth. The knobs change what's selected, on every page. The names under them are the second row: hold <b>SEL</b>, or double-tap it to lock.</li>
+        <li><b>Chords:</b> press <b>SEQ</b>. The keys become a piano: one press tunes all eight drones. <b>PRESETS</b> picks the chord. SELECT a drone to put the chord inside it.</li>
+        <li><b>Latch:</b> hold <b>ARP</b> and press a black key, and it stays on. Tap ARP to let go.</li>
+        <li><b>Pages:</b> <b>EDIT</b> each oscillator, <b>LFO</b> motion, <b>ENV</b> fades, <b>FX</b> effects, <b>PLAY</b> perform, <b>GLO</b> setup. The same button goes back.</li>
+        <li><b>SAVE</b>, then <b>hold</b> a scene key, keeps what you hear. <b>REC</b> undoes; hold it to redo.</li>
       </ul>
     </section>
     <section>
@@ -153,7 +153,7 @@ const KEYPFX = 'buzzbox.emu.';
 /* ---- the panel. Indices are the firmware's (fm1-base plat.h): buttons B_FX .. B_OCTUP, encoders EN_SELECT .. EN_K4 ---- */
 const BTN = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY/STOP', 'REC', 'OCT−', 'OCT+'];
 /* what Buzz Box does with each (small, under the FM-1's own label) */
-const BTN_DOES = ['effects', '2nd row', 'fades', 'motion', 'zoom', 'setup', 'cluster', 'name it', 'LATCH', 'chord', 'perform', 'UNDO', '', ''];
+const BTN_DOES = ['effects', '2nd row', 'fades', 'motion', 'zoom', 'setup', 'drones', 'hold key', 'LATCH', 'chord', 'perform', 'UNDO', '', ''];
 const BTN_SAY = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY STOP', 'REC', 'octave down', 'octave up'];
 const EN = { SELECT: 0, ALGO: 1, PRESET: 2, K1: 3, K2: 4, K3: 5, K4: 6 };
 const dev = $('dev');
@@ -408,14 +408,13 @@ function blit(fb) {
 }
 let zoomed = 'play';
 function lights(d) {
-  /* the page that's up, from its button: in Zoom, Motion and Chord the keys do something else, so say what */
-  const mode = d.lit >>> 4 & 1 ? 'zoom' : d.lit >>> 3 & 1 ? 'motion' : d.lit >>> 9 & 1 ? 'chord' : 'play';
+  /* the page that's up, from its button: in Zoom and Chord the keys do something else, so say what */
+  const mode = d.lit >>> 4 & 1 ? 'zoom' : d.lit >>> 9 & 1 ? 'chord' : 'play';
   if (mode !== zoomed) {
     zoomed = mode;
     WHITE.forEach((k, w) => {
       const n = NOTE[k % 12] + (3 + Math.floor((k + 5) / 12));
-      capEls[w].textContent = mode === 'chord' ? n : w > 7 ? 'SCENE ' + (w - 7) : mode === 'play' ? 'DRONE ' + (w + 1) : mode === 'motion' ? 'MOTION ' + (w + 1)
-        : w < 6 ? 'OSC ' + (w + 1) : w === 6 ? '◂ CLUSTER' : 'CLUSTER ▸';
+      capEls[w].textContent = mode === 'chord' ? n : w > 7 ? 'SCENE ' + (w - 7) : mode === 'play' ? 'DRONE ' + (w + 1) : w < 6 ? 'OSC ' + (w + 1) : w === 6 ? '◂ DRONE' : 'DRONE ▸';
       capEls[w].classList.toggle('zoom', mode === 'chord' || (mode !== 'play' && w < 8));
     });
     fnEls.forEach(([k, e, t]) => { e.textContent = mode === 'chord' ? NOTE[k % 12] : t; });

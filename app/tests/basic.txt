@@ -1,26 +1,25 @@
-# Buzz Box in the host simulator: app/build/host/buzz-box_host app/tests/basic.txt app/build/host
+# Buzz Box in the host simulator, the panel end to end: app/build/host/buzz-box_host app/tests/basic.txt app/build/host
 wait 600
 expect steps 1
 expect on 0
 shot screen-boot.png
-# a tap on the first white key latches cluster 1, another lets it go
+# the drone keys: a tap latches, a tap lets go; a hold swells and leaves the latch alone
 key 0 down 100 0
-wait 100
+wait 60
 key 0 up
-wait 100
+wait 60
 expect on 1
 expect cluster 1
-wait 1500
+wait 2500
 wav one.wav
 wait 500
 wavstop
 expect peak_db_min -40
 key 0 down 100 0
-wait 100
+wait 60
 key 0 up
 wait 60
 expect on 0
-# a hold swells it and leaves the latch alone
 key 2 down 100 60
 wait 600
 expect cluster 2
@@ -28,38 +27,128 @@ expect on 0
 key 2 up
 wait 60
 expect touch 0
-# the knobs
+# the knobs edit the selected drone: a slow detent is the finest step
 turn K1 -2
-wait 30
+wait 1000
 expect root -1400
+turn K2 -3
+wait 1000
+expect spread 67
 turn PRESET 2
-wait 30
+wait 1000
 expect table 2
 turn ALGO 1
-wait 30
+wait 1000
 expect wave_a 3
 press SEL
 turn ALGO -1
-wait 30
+wait 1000
+turn K4 10
+wait 1000
 release SEL
+wait 500
 expect wave_b 4
-# zoom: SELECT is the oscillator
+expect ring 10
+# ALL: SELECT past 8. A knob moves every one from where it was; a choice makes them the same
+turn SELECT 20
+wait 1000
+expect all 1
+turn K2 -7
+wait 1000
+expect spread1 93
+expect spread2 60
+turn PRESET 1
+wait 1000
+expect table 1
+key 6 down 100 0
+wait 60
+key 6 up
+wait 60
+expect all 1
+expect cluster 4
+key 6 down 100 0
+wait 60
+key 6 up
+wait 60
+turn SELECT -1
+wait 1000
+expect all 0
+expect cluster 8
+expect table 1
+turn SELECT -7
+wait 1000
+expect cluster 1
+expect table 1
+expect spread 93
+# the same on MOTION and FADES, where the drone keys go on playing
+tap LFO
+wait 60
+expect page 4
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect cluster 3
+expect on 4
+turn K4 20
+wait 1000
+expect level3 20
+expect level4 0
+turn SELECT 20
+wait 1000
+turn ALGO 2
+wait 1000
+expect shape1 2
+expect shape8 2
+expect level4 0
+turn SELECT -20
+wait 1000
+expect cluster 1
+expect all 0
+turn PRESET 2
+wait 1000
+expect level1 20
+expect level2 0
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect on 0
+tap ENV
+wait 60
+expect page 7
+key 0 down 100 0
+wait 60
+key 0 up
+wait 60
+expect on 1
+turn K1 30
+wait 1000
+expect fadein1 11
+expect fadein2 6
+turn SELECT 20
+wait 1000
+turn K2 -30
+wait 1000
+expect fadeout1 0
+expect fadeout8 0
+key 0 down 100 0
+wait 60
+key 0 up
+wait 60
+turn SELECT -20
+wait 1000
+expect on 0
+# OSC ZOOM: keys pick, held solo, 7 and 8 the next drone; ALL six; RESET on the second row
 tap EDIT
-wait 30
+wait 60
 expect page 1
-turn SELECT 2
-wait 30
-expect osc 3
-turn K1 7
-wait 30
-expect offset 7
-# its keys: 1-6 pick, held solo, 7 and 8 change cluster, and no drone is touched
 key 0 down 100 0
 wait 60
 expect osc 1
 expect solo 0
 wait 300
-expect solo 7
+expect solo 1
 key 0 up
 wait 60
 expect solo 0
@@ -67,54 +156,166 @@ expect on 0
 key 12 down 100 0
 wait 60
 key 12 up
-wait 30
-expect cluster 3
+wait 60
+expect cluster 2
 key 11 down 100 0
 wait 60
 key 11 up
-wait 30
-expect cluster 2
+wait 60
+expect cluster 1
 turn SELECT 2
-turn K1 -3
-wait 30
+wait 1000
+turn K1 7
+wait 1000
 expect osc 3
-expect offset 4
-press SEL
+expect offset 7
+expect tone4 0
+turn K4 -10
+wait 1000
+expect pan -10
+turn SELECT 20
+wait 1000
+expect osc_all 1
+turn K1 -2
+wait 1000
+expect tone1 -2
+expect tone3 5
 key 4 down 100 0
 wait 60
 key 4 up
-release SEL
-wait 30
-expect offset 0
-tap EDIT
-wait 30
-expect page 0
-# ring mod into the even clusters; the second page of effects
+wait 60
+expect osc_all 0
+expect osc 3
 press SEL
-turn K4 10
-wait 30
-expect ring 20
+turn K4 1
+wait 1000
 release SEL
+wait 500
+expect tone3 0
+expect pan 0
+expect tone1 -2
+# solo latched, from key to key
+press ARP
+key 2 down 100 0
+wait 60
+key 2 up
+wait 60
+release ARP
+wait 60
+expect solo 2
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect solo 3
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect solo 0
+press ARP
+key 2 down 100 0
+wait 60
+key 2 up
+wait 60
+release ARP
+wait 60
+tap ARP
+wait 60
+expect solo 0
+expect latch 0
+tap EDIT
+wait 60
+expect page 0
+# every page's button goes there, and again goes back; EFFECTS is one page with two rows
+tap EDIT
+wait 60
+expect page 1
+tap EDIT
+wait 60
+expect page 0
+tap PLAY
+wait 60
+expect page 2
+tap PLAY
+wait 60
+expect page 0
 tap FX
-wait 30
+wait 60
 expect page 3
 tap FX
-wait 30
-expect page 6
-turn K1 5
-wait 30
-expect grain 0
-turn K2 -5
-wait 30
-expect grain 10
-tap HOME
-wait 30
+wait 60
 expect page 0
-# LATCH. ARP held and an effect key: it stays; the key again lets it go
+tap LFO
+wait 60
+expect page 4
+tap LFO
+wait 60
+expect page 0
+tap GLO
+wait 60
+expect page 5
+tap GLO
+wait 60
+expect page 0
+tap SEQ
+wait 60
+expect page 6
+tap SEQ
+wait 60
+expect page 0
+tap ENV
+wait 60
+expect page 7
+tap ENV
+wait 60
+expect page 0
+tap FX
+wait 60
+turn K1 -4
+wait 1000
+expect cutoff 80
+press SEL
+turn K1 9
+wait 1000
+turn K2 -5
+wait 1000
+turn K3 -100
+wait 1000
+release SEL
+wait 500
+expect chorus 59
+expect grain 5
+expect echo 20
+expect cutoff 80
+# PRESETS and ALGORITHM do nothing where the page doesn't show them
+turn PRESET 1
+wait 1000
+turn ALGO 1
+wait 1000
+expect table 1
+expect wave_a 0
+# a held button is a visit if a knob turned, a move if none did
+press GLO
+wait 600
+release GLO
+wait 60
+expect page 5
+press LFO
+wait 60
+turn K1 1
+wait 60
+release LFO
+wait 60
+expect page 5
+tap HOME
+wait 60
+# LATCH: with ARP held, one; ARP tapped, all; a tap always lets go of what's latched, on any page
 press ARP
 key 1 down 100 50
 wait 60
 key 1 up
+wait 60
 release ARP
 wait 60
 expect latch 0
@@ -122,17 +323,16 @@ expect punch 1
 expect latched 1
 key 1 down 100 0
 wait 60
-expect punch 0
 key 1 up
 wait 60
 expect punch 0
-# ARP tapped: every effect key is on / off; two at once; tapped again: all let go
 tap ARP
 wait 60
 expect latch 1
 key 3 down
 wait 60
 key 3 up
+wait 60
 key 8 down
 wait 60
 key 8 up
@@ -147,112 +347,72 @@ tap ARP
 wait 60
 expect latch 0
 expect punch 0
-# and never the drones: a hold still only swells, a tap still toggles
+press ARP
+key 3 down
+wait 60
+key 3 up
+wait 60
+release ARP
+tap SEQ
+wait 60
+expect punch 2
+tap ARP
+wait 60
+expect punch 0
+expect latch 0
+tap HOME
+wait 60
 press ARP
 key 0 down 100 0
 wait 400
 key 0 up
+wait 60
 release ARP
 wait 60
 expect on 0
+expect latch 1
 tap ARP
-wait 30
-# SEL twice: locked; once more: free
+wait 60
+# SEL twice: it stays; once more: it goes
 tap SEL
 wait 60
 tap SEL
 wait 60
 expect sel 1
 tap SEL
+wait 60
 wait 500
 expect sel 0
-# a page button: a tap stays, a hold is a look
-tap FX
-wait 60
-expect page 3
-press GLO
-wait 600
-expect page 5
-release GLO
-wait 60
-expect page 3
-tap HOME
-wait 60
-# solo latched in the zoom, from key to key
-tap EDIT
-wait 60
-press ARP
-key 2 down 100 0
-wait 60
-key 2 up
-release ARP
-wait 60
-expect solo 2
-key 4 down 100 0
-wait 60
-key 4 up
-wait 60
-expect solo 3
-key 4 down 100 0
-wait 60
-key 4 up
-wait 60
-expect solo 0
-tap HOME
-wait 60
-expect page 0
-# MOTION: a cluster each; SEL + a key copies
-tap LFO
-wait 60
-expect page 4
-key 4 down 100 0
-wait 60
-key 4 up
-wait 60
-expect cluster 3
-expect on 0
-key 4 down 100 0
-wait 400
-expect solo 66
-key 4 up
-wait 60
-expect solo 0
-press SEL
-turn K1 20
-wait 60
-expect level3 40
-key 9 down 100 0
-wait 60
-key 9 up
-release SEL
-wait 60
-expect level6 40
-expect level4 0
-expect cluster 3
-tap HOME
-wait 60
-# CHORD: C4 major over all eight, pure; then minor; then D into one alone
+# CHORD: over all eight first; its own selection; PRESETS the chord, ALGORITHM the voicing
 tap SEQ
 wait 60
-expect page 7
+expect all 1
 key 7 down 100 0
 wait 60
 key 7 up
 wait 60
+wait 1000
 expect on 31
 expect root1 -1200
 expect root2 0
 expect root3 386
 expect root4 702
-turn K1 1
-wait 60
+turn PRESET 1
+wait 1000
+expect chord 1
 expect root3 316
-turn K4 1
-wait 60
+turn K1 1
+wait 1000
 expect root3 300
-turn K4 -1
-turn K3 1
-wait 60
+turn K1 -1
+wait 1000
+turn K2 -200
+wait 1000
+expect spread1 0
+expect spread8 0
+turn SELECT -6
+wait 1000
+expect all 0
 expect cluster 3
 key 9 down 100 0
 wait 60
@@ -263,20 +423,35 @@ expect tone1 0
 expect tone2 3
 expect tone3 7
 expect root2 0
-expect spread 0
-# SEL + a key goes on to the next
-press SEL
+# AFTER A KEY: NEXT goes on to the next drone
+turn K4 1
+wait 1000
+key 7 down 100 0
+wait 60
+key 7 up
+wait 60
 key 9 down 100 0
 wait 60
 key 9 up
-release SEL
 wait 60
-expect cluster 4
-expect root3 200
-turn K3 -1
+expect cluster 5
+expect root3 0
+expect root4 200
+expect root5 1200
+turn K4 -1
+wait 1000
 tap HOME
 wait 60
 expect page 0
+expect all 0
+tap SEQ
+wait 60
+expect all 0
+turn SELECT 20
+wait 1000
+tap HOME
+wait 60
+expect all 0
 key 25 down
 wait 60
 key 25 up
@@ -295,22 +470,14 @@ wait 60
 key 14 down 100 0
 wait 60
 key 14 up
+wait 60
 expect scene 1
 expect blend 0
-# punch-ins, held only
-key 1 down 100 50
-wait 60
-expect punch 1
-key 1 up
-wait 60
-expect punch 0
-# panic clears the latches
+# MIDI
 key 25 down
 wait 60
 key 25 up
 wait 60
-expect on 0
-# MIDI: transpose, cutoff, space; a poly latch
 midi 90 48 64
 wait 20
 expect midi_st 12
@@ -320,8 +487,9 @@ wait 20
 expect cutoff 40
 expect space 99
 tap GLO
+wait 60
 turn K1 1
-wait 30
+wait 1000
 expect midi_mode 1
 midi 90 30 64
 midi 90 37 64
@@ -331,128 +499,46 @@ expect on 7
 midi B0 7B 00
 wait 20
 expect on 0
-# save: SAVE, then a scene key
-tap HOME
-tap SAVE
-wait 30
-expect saving 1
-key 26 down
-wait 60
-key 26 up
-wait 60
-expect saving 0
-expect scene 8
-tap OCT+
-wait 30
-expect octave 1
-# a scene keeps its movement: kept in 8, gone in 1, back in 8
-tap LFO
-wait 60
-key 4 down 100 0
-wait 60
-key 4 up
-press SEL
-turn K1 20
-wait 60
-release SEL
-wait 60
-expect level3 40
 tap HOME
 wait 60
-tap SAVE
-wait 60
-key 26 down
-wait 60
-key 26 up
-wait 60
-key 14 down 100 0
-wait 60
-key 14 up
-wait 60
-expect level3 0
-key 26 down
-wait 60
-key 26 up
-wait 60
-expect level3 40
-# FADES: ENV; all eight at once, or with SEL only this one
-tap HOME
-wait 60
-tap ENV
-wait 60
-expect page 8
-key 0 down 100 0
-wait 400
-key 0 up
-expect cluster 1
-turn K1 20
-turn K2 -20
-wait 60
-expect fadein1 11
-expect fadein8 11
-expect fadeout5 0
-press SEL
-turn K1 -3
-wait 60
-release SEL
-expect fadein1 8
-expect fadein2 11
-# the echo's time, on MORE FX
-tap FX
-tap FX
-wait 60
-expect page 6
-turn K3 -60
-wait 60
-expect echo 20
-turn K3 90
-wait 60
-expect echo 720
-# UNDO (REC) and redo (SEL + REC): a turn of a knob is one step
-tap HOME
+# UNDO: REC tapped; redo: held. A turn is one step; what sounds goes on
+turn SELECT -9
 wait 1000
-key 0 down 100 0
-wait 400
-key 0 up
-wait 60
-turn K1 -40
-wait 60
+turn K1 -60
+wait 1000
 expect root -4800
-wait 1000
 turn K1 5
 wait 100
 turn K1 4
-wait 100
+wait 1000
 expect root -3900
 tap REC
 wait 60
 expect root -4800
-press SEL
-tap REC
-release SEL
+press REC
+wait 700
+release REC
 wait 60
 expect root -3900
 tap REC
 wait 60
 expect root -4800
-# a chord is one step, and undoing it leaves what sounds sounding
 tap SEQ
 wait 60
 key 7 down 100 0
 wait 60
 key 7 up
 wait 60
+wait 600
 expect root1 -1200
+expect on 31
 tap REC
 wait 60
 expect root1 -4800
+expect on 31
 tap HOME
 wait 60
-# mutate, thirty times: it never overruns, and comes back as far as it goes
-key 22 down
-wait 40
-key 22 up
-wait 40
+# thirty mutations: it never overruns, and comes back as far as it goes
 key 22 down
 wait 30
 key 22 up
@@ -607,15 +693,45 @@ wait 60
 tap REC
 wait 60
 expect undos 0
-# SAVE with a name: a letter by hand, an idea, and the key; then cancelled, nothing changes
+# a fast turn goes further
+turn SELECT -9
+wait 1000
+press SEL
+turn K3 -200
+wait 1000
+release SEL
+wait 500
+press SEL
+turn K3 12 80
+wait 500
+expect vol 12
+turn K3 12 40
+wait 500
+expect vol_fast 1
+turn K3 -30 20
+wait 500
+expect vol 0
+turn K3 26 20
+wait 500
+expect vol 127
+release SEL
+wait 500
+# SAVE: named; a scene key tapped writes nothing, held it does; cancelled by SAVE or any page
 tap SAVE
 wait 60
 expect saving 1
 turn K4 1
+wait 1000
 turn K2 26
-wait 60
+wait 1000
 key 23 down
+wait 200
+key 23 up
 wait 60
+expect saving 1
+expect name6 86
+key 23 down
+wait 900
 key 23 up
 wait 60
 expect saving 0
@@ -624,15 +740,45 @@ expect scene 6
 tap SAVE
 wait 60
 turn K3 1
-wait 60
+wait 1000
 tap SAVE
 wait 60
 expect saving 0
 expect name6 90
-# a page's button leaves the save page too
 tap SAVE
 wait 60
 tap FX
 wait 60
 expect saving 0
 expect page 3
+tap FX
+wait 60
+# a scene keeps its movement: kept in 8, gone in 1, back in 8
+tap LFO
+wait 60
+turn SELECT 2
+wait 1000
+turn K4 40
+wait 1000
+tap HOME
+wait 60
+tap SAVE
+wait 60
+key 26 down
+wait 900
+key 26 up
+wait 60
+expect scene 8
+key 14 down 100 0
+wait 60
+key 14 up
+wait 60
+expect level3 0
+key 26 down
+wait 60
+key 26 up
+wait 60
+expect level3 40
+tap OCT+
+wait 60
+expect octave 1

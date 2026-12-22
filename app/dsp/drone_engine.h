@@ -282,8 +282,6 @@ typedef struct {
 
 #define DRONE_SCOPE 256u                    /* 46 ms */
 
-#define DRONE_SOLO_CLUSTER 64u
-
 /* the punch-ins, by black key, left to right */
 enum { PUNCH_XFM, PUNCH_RING, PUNCH_SUB1, PUNCH_SUB2, PUNCH_SWARM, PUNCH_FILTER, PUNCH_FREEZE, PUNCH_SPIN, PUNCH_SAG,
        PUNCH_MUTATE, PUNCH_PANIC, DRONE_PUNCHES };
@@ -294,7 +292,7 @@ typedef struct {                            /* the control step's own */
     float oct[DRONE_NOSC], gl[DRONE_NOSC], gr[DRONE_NOSC];
     float drift[DRONE_NOSC], drift_to[DRONE_NOSC];
     uint8_t mip[DRONE_NOSC];
-    float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS], only[DRONE_CLUSTERS];
+    float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS];
     uint32_t lfo[DRONE_CLUSTERS], spin;
     float lfo_v[DRONE_CLUSTERS], lfo_r[DRONE_CLUSTERS];     /* where each LFO is, -1 .. 1; its random place */
     float master[8], extra[2], punch[DRONE_PUNCHES], blend, bend_oct;
@@ -319,7 +317,7 @@ typedef struct {
     int8_t octave, tune_ct;
     int8_t midi_st;                         /* MIDI transpose, semitones */
     uint8_t midi_held, midi_next, midi_swarm, midi_press;
-    uint8_t solo;                           /* 0; 1 + the one oscillator heard; or DRONE_SOLO_CLUSTER + a cluster */
+    uint8_t solo;                           /* 0, or 1 + the one oscillator heard (OSC ZOOM) */
     uint8_t shed;                           /* oscillators given up in each cluster, 0 .. 3 (overload) */
     float morph_k, release_k;               /* one-pole coefficients at DRONE_CTL_HZ */
     volatile uint32_t morph_steps;          /* control steps left of a scene morph; 0 = knobs answer at once */

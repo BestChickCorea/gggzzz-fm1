@@ -199,15 +199,8 @@ static void control_cluster(drone_t *d, uint32_t n)
     c->out->cluster[n].ring = (int16_t)(c->ring[n] * 32767.0f);
     c->out->cluster[n].rsv = 0;
     amp *= 1.0f - to_level;
-    if (d->solo >= DRONE_SOLO_CLUSTER) {                    /* one cluster alone, latched or not */
-        v = d->solo - DRONE_SOLO_CLUSTER == n ? fm_maxf(1.0f - to_level, amp) : 0.0f;
-        c->only[n] += (v - c->only[n]) * 0.1f;
-        amp = c->only[n];
-    } else {
-        c->only[n] = amp;
-        if (d->solo && (d->solo - 1u) / DRONE_OSCS == n)    /* one oscillator, its cluster latched or not */
-            amp = fm_maxf(amp, 1.0f);
-    }
+    if (d->solo && (d->solo - 1u) / DRONE_OSCS == n)        /* one oscillator, its cluster latched or not */
+        amp = fm_maxf(amp, 1.0f);
     c->out->cluster[n].pm = (int16_t)(fm_minf(pm, 1.0f) * 32767.0f);
 
     w = x > 0.5f ? b : a;                                   /* waves can't be half one and half another: the nearer's */
@@ -227,7 +220,7 @@ static void control_cluster(drone_t *d, uint32_t n)
         pan = fm_clampf(pan + to_pan * (i & 1u ? 1.0f : -1.0f)
                         + c->punch[PUNCH_SPIN] * fm_sin_turns((float)((c->spin + i * 0x2AAAAAAAu) >> 8) * (1.0f / 16777216.0f)),
                         -1.0f, 1.0f);
-        if (i >= DRONE_OSCS - d->shed || (d->solo && d->solo < DRONE_SOLO_CLUSTER && d->solo - 1u != s))
+        if (i >= DRONE_OSCS - d->shed || (d->solo && d->solo - 1u != s))
             vol = 0.0f;
         l = vol * (0.7071f - 0.5f * pan - 0.2071f * pan * pan);         /* equal power, within 0.4 dB */
         r = vol * (0.7071f + 0.5f * pan - 0.2071f * pan * pan);
