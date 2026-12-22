@@ -158,12 +158,10 @@ static void control_cluster(drone_t *d, uint32_t n)
     }
 
     /* the gate (the latch, or a held MIDI note) and the touchplate's swell with its vactrol lag */
-    if (d->midi_mode == MIDI_GATED && n >= DRONE_CLUSTERS / 2u)
-        gate = d->midi_held ? 1.0f : 0.0f;
-    else {
-        gate = a->on ? 1.0f - x : 0.0f;
-        gate += b->on ? x : 0.0f;
-    }
+    gate = a->on ? 1.0f - x : 0.0f;
+    gate += b->on ? x : 0.0f;
+    if (d->midi_mode == MIDI_GATED && n >= DRONE_CLUSTERS / 2u && d->midi_held)     /* (a latched one sounds without a note, too) */
+        gate = 1.0f;
     if (d->punch[PUNCH_PANIC])
         gate = 0.0f;
     {

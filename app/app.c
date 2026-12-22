@@ -1805,6 +1805,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pan")) *got = cl()->osc[ui.osc].pan;
     else if (!strcmp(what, "chord")) *got = set.chord;
     else if (!strncmp(what, "note", 4)) *got = osc_ct(cl(), (uint32_t)(what[4] - '1') % 6u);
+    else if (!strncmp(what, "loud", 4)) *got = (int)(eng.ctl.gate[(what[4] - '1') & 7] * 100.0f + 0.5f);
     else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
     else if (!strcmp(what, "undos")) *got = hist_at;
