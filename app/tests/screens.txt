@@ -24,11 +24,11 @@ wait 1000
 turn K2 3
 wait 60
 shot screen-home.png
-press SEL
+tap HOME
 wait 900
 shot screen-second.png
-release SEL
-wait 500
+tap HOME
+wait 60
 turn SELECT 20
 wait 1000
 wait 900
@@ -49,8 +49,6 @@ key 4 down 100 0
 wait 900
 shot screen-solo.png
 key 4 up
-tap EDIT
-wait 60
 tap PLAY
 wait 60
 press ARP
@@ -79,6 +77,9 @@ tap FX
 wait 60
 wait 1500
 shot screen-fx.png
+tap FX
+wait 900
+shot screen-fx2.png
 tap LFO
 wait 60
 turn SELECT -1
@@ -98,7 +99,7 @@ wait 900
 shot screen-setup.png
 tap SEQ
 wait 60
-turn PRESET 7
+turn K1 7
 wait 1000
 key 7 down 100 0
 wait 60

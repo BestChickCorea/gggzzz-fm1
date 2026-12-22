@@ -40,13 +40,16 @@ expect table 2
 turn ALGO 1
 wait 1000
 expect wave_a 3
-press SEL
+tap HOME
+wait 60
+expect second 1
 turn ALGO -1
 wait 1000
 turn K4 10
 wait 1000
-release SEL
-wait 500
+tap HOME
+wait 60
+expect second 0
 expect wave_b 4
 expect ring 10
 # ALL: SELECT past 8. A knob moves every one from where it was; a choice makes them the same
@@ -139,7 +142,7 @@ wait 60
 turn SELECT -20
 wait 1000
 expect on 0
-# OSC ZOOM: keys pick, held solo, 7 and 8 the next drone; ALL six; RESET on the second row
+# OSC ZOOM: keys pick, held solo, 7 and 8 the next drone; ALL six; RESET on the second page
 tap EDIT
 wait 60
 expect page 1
@@ -186,11 +189,15 @@ key 4 up
 wait 60
 expect osc_all 0
 expect osc 3
-press SEL
+tap EDIT
+wait 60
+expect second 1
+expect page 1
 turn K4 1
 wait 1000
-release SEL
-wait 500
+tap EDIT
+wait 60
+expect second 0
 expect tone3 0
 expect pan 0
 expect tone1 -2
@@ -224,66 +231,124 @@ tap ARP
 wait 60
 expect solo 0
 expect latch 0
-tap EDIT
+tap HOME
 wait 60
 expect page 0
-# every page's button goes there, and again goes back; EFFECTS is one page with two rows
+# every page's button goes there, again its second page, again back; a page with one stays; another page opens on its first
 tap EDIT
 wait 60
 expect page 1
+expect second 0
 tap EDIT
 wait 60
-expect page 0
+expect page 1
+expect second 1
+tap EDIT
+wait 60
+expect page 1
+expect second 0
+tap EDIT
+wait 60
 tap PLAY
 wait 60
 expect page 2
+expect second 0
 tap PLAY
 wait 60
-expect page 0
+expect page 2
+expect second 1
+tap PLAY
+wait 60
+expect page 2
+expect second 0
+tap PLAY
+wait 60
 tap FX
 wait 60
 expect page 3
+expect second 0
 tap FX
 wait 60
-expect page 0
+expect page 3
+expect second 1
+tap FX
+wait 60
+expect page 3
+expect second 0
+tap FX
+wait 60
 tap LFO
 wait 60
 expect page 4
+expect second 0
 tap LFO
 wait 60
-expect page 0
+expect page 4
+expect second 1
+tap LFO
+wait 60
+expect page 4
+expect second 0
+tap LFO
+wait 60
 tap GLO
 wait 60
 expect page 5
+expect second 0
 tap GLO
 wait 60
-expect page 0
+expect page 5
+expect second 0
+tap GLO
+wait 60
+expect page 5
+expect second 0
 tap SEQ
 wait 60
 expect page 6
+expect second 0
 tap SEQ
 wait 60
-expect page 0
+expect page 6
+expect second 1
+tap SEQ
+wait 60
+expect page 6
+expect second 0
+tap SEQ
+wait 60
 tap ENV
 wait 60
 expect page 7
+expect second 0
 tap ENV
 wait 60
+expect page 7
+expect second 0
+tap ENV
+wait 60
+expect page 7
+expect second 0
+tap HOME
+wait 60
 expect page 0
+expect second 0
 tap FX
 wait 60
 turn K1 -4
 wait 1000
 expect cutoff 80
-press SEL
+tap FX
+wait 60
+expect second 1
 turn K1 9
 wait 1000
 turn K2 -5
 wait 1000
 turn K3 -100
 wait 1000
-release SEL
-wait 500
+tap FX
+wait 60
 expect chorus 59
 expect grain 5
 expect echo 20
@@ -308,6 +373,18 @@ wait 60
 release LFO
 wait 60
 expect page 5
+# ... and to a second page too
+tap LFO
+wait 60
+press LFO
+wait 60
+expect second 1
+turn K2 1
+wait 60
+release LFO
+wait 60
+expect page 4
+expect second 0
 tap HOME
 wait 60
 # LATCH: with ARP held, one; ARP tapped, all; a tap always lets go of what's latched, on any page
@@ -373,17 +450,25 @@ expect on 0
 expect latch 1
 tap ARP
 wait 60
-# SEL twice: it stays; once more: it goes
+# SEL: all of them, and back to the one; in OSC ZOOM the oscillators
 tap SEL
+wait 60
+expect all 1
+tap SEL
+wait 60
+expect all 0
+tap EDIT
 wait 60
 tap SEL
 wait 60
-expect sel 1
+expect osc_all 1
+expect all 0
 tap SEL
 wait 60
-wait 500
-expect sel 0
-# CHORD: over all eight first; its own selection; PRESETS the chord, ALGORITHM the voicing
+expect osc_all 0
+tap HOME
+wait 60
+# CHORD: over all eight first; its own selection; KNOB 1 the chord, KNOB 2 the voicing
 tap SEQ
 wait 60
 expect all 1
@@ -397,16 +482,27 @@ expect root1 -1200
 expect root2 0
 expect root3 386
 expect root4 702
-turn PRESET 1
+turn K1 1
 wait 1000
 expect chord 1
 expect root3 316
-turn K1 1
+# the voicing is heard, and undone; after an undo the chord knobs still work
+turn K2 1
+wait 1000
+expect voicing 1
+tap REC
+wait 60
+expect root3 316
+turn K2 -1
+wait 1000
+expect voicing 0
+expect root3 316
+turn K4 1
 wait 1000
 expect root3 300
-turn K1 -1
+turn K4 -1
 wait 1000
-turn K2 -200
+turn K3 -200
 wait 1000
 expect spread1 0
 expect spread8 0
@@ -423,7 +519,23 @@ expect tone1 0
 expect tone2 3
 expect tone3 7
 expect root2 0
-# AFTER A KEY: NEXT goes on to the next drone
+# another chord in there, from the knob; and in a drone no key was pressed for, on its own root
+turn K1 -1
+wait 1000
+expect tone2 4
+expect root3 200
+turn SELECT 1
+wait 1000
+expect cluster 4
+turn K1 1
+wait 1000
+expect root4 702
+expect tone2 3
+turn SELECT -1
+wait 1000
+# AFTER A KEY, on the second page: NEXT goes on to the next drone. The first key stays
+tap SEQ
+wait 60
 turn K4 1
 wait 1000
 key 7 down 100 0
@@ -434,7 +546,7 @@ key 9 down 100 0
 wait 60
 key 9 up
 wait 60
-expect cluster 5
+expect cluster 4
 expect root3 0
 expect root4 200
 expect root5 1200
@@ -696,12 +808,11 @@ expect undos 0
 # a fast turn goes further
 turn SELECT -9
 wait 1000
-press SEL
+tap HOME
+wait 60
+expect second 1
 turn K3 -200
 wait 1000
-release SEL
-wait 500
-press SEL
 turn K3 12 80
 wait 500
 expect vol 12
@@ -714,8 +825,8 @@ expect vol 0
 turn K3 26 20
 wait 500
 expect vol 127
-release SEL
-wait 500
+tap HOME
+wait 60
 # SAVE: named; a scene key tapped writes nothing, held it does; cancelled by SAVE or any page
 tap SAVE
 wait 60
