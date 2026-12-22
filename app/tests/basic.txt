@@ -110,6 +110,178 @@ expect grain 10
 tap HOME
 wait 30
 expect page 0
+# LATCH. ARP held and an effect key: it stays; the key again lets it go
+press ARP
+key 1 down 100 50
+wait 60
+key 1 up
+release ARP
+wait 60
+expect latch 0
+expect punch 1
+expect latched 1
+key 1 down 100 0
+wait 60
+expect punch 0
+key 1 up
+wait 60
+expect punch 0
+# ARP tapped: every effect key is on / off; two at once; tapped again: all let go
+tap ARP
+wait 60
+expect latch 1
+key 3 down
+wait 60
+key 3 up
+key 8 down
+wait 60
+key 8 up
+wait 60
+expect punch 10
+key 3 down
+wait 60
+key 3 up
+wait 60
+expect punch 8
+tap ARP
+wait 60
+expect latch 0
+expect punch 0
+# and never the drones: a hold still only swells, a tap still toggles
+press ARP
+key 0 down 100 0
+wait 400
+key 0 up
+release ARP
+wait 60
+expect on 0
+tap ARP
+wait 30
+# SEL twice: locked; once more: free
+tap SEL
+wait 60
+tap SEL
+wait 60
+expect sel 1
+tap SEL
+wait 500
+expect sel 0
+# a page button: a tap stays, a hold is a look
+tap FX
+wait 60
+expect page 3
+press GLO
+wait 600
+expect page 5
+release GLO
+wait 60
+expect page 3
+tap HOME
+wait 60
+# solo latched in the zoom, from key to key
+tap EDIT
+wait 60
+press ARP
+key 2 down 100 0
+wait 60
+key 2 up
+release ARP
+wait 60
+expect solo 2
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect solo 3
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect solo 0
+tap HOME
+wait 60
+expect page 0
+# MOTION: a cluster each; SEL + a key copies
+tap LFO
+wait 60
+expect page 4
+key 4 down 100 0
+wait 60
+key 4 up
+wait 60
+expect cluster 3
+expect on 0
+key 4 down 100 0
+wait 400
+expect solo 66
+key 4 up
+wait 60
+expect solo 0
+press SEL
+turn K1 20
+wait 60
+expect level3 40
+key 9 down 100 0
+wait 60
+key 9 up
+release SEL
+wait 60
+expect level6 40
+expect level4 0
+expect cluster 3
+tap HOME
+wait 60
+# CHORD: C4 major over all eight, pure; then minor; then D into one alone
+tap SEQ
+wait 60
+expect page 7
+key 7 down 100 0
+wait 60
+key 7 up
+wait 60
+expect on 31
+expect root1 -1200
+expect root2 0
+expect root3 386
+expect root4 702
+turn K1 1
+wait 60
+expect root3 316
+turn K4 1
+wait 60
+expect root3 300
+turn K4 -1
+turn K3 1
+wait 60
+expect cluster 3
+key 9 down 100 0
+wait 60
+key 9 up
+wait 60
+expect root3 200
+expect tone1 0
+expect tone2 3
+expect tone3 7
+expect root2 0
+expect spread 0
+# SEL + a key goes on to the next
+press SEL
+key 9 down 100 0
+wait 60
+key 9 up
+release SEL
+wait 60
+expect cluster 4
+expect root3 200
+turn K3 -1
+tap HOME
+wait 60
+expect page 0
+key 25 down
+wait 60
+key 25 up
+wait 60
+expect on 0
 # scenes: a key morphs, two are halfway
 key 16 down 100 0
 wait 60
@@ -173,3 +345,33 @@ expect scene 8
 tap OCT+
 wait 30
 expect octave 1
+# a scene keeps its movement: kept in 8, gone in 1, back in 8
+tap LFO
+wait 60
+key 4 down 100 0
+wait 60
+key 4 up
+press SEL
+turn K1 20
+wait 60
+release SEL
+wait 60
+expect level3 40
+tap HOME
+wait 60
+tap SAVE
+wait 60
+key 26 down
+wait 60
+key 26 up
+wait 60
+key 14 down 100 0
+wait 60
+key 14 up
+wait 60
+expect level3 0
+key 26 down
+wait 60
+key 26 up
+wait 60
+expect level3 40
