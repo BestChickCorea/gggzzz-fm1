@@ -4,6 +4,8 @@ A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](ht
 built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
 endorsed by M-VAVE. MPL-2.0.
 
+**Play it in your browser: https://bestchickcorea.github.io/gggzzz-fm1/**
+
 **Status: 0.12-dev. Not yet run on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
@@ -15,6 +17,7 @@ Clone it with `--recursive`: fm1-base is a submodule.
 
     tests/run_tests.sh      # the hand-off on two threads, the engine, the panel in the host simulator
     ./build.sh              # build/site/: package, emulator, installer, guide
+    tools/publish_pages.sh  # the web site, from site/, to the gh-pages branch
 
 `FM1B_OPEN_TC` is pi32v2-llvm's `bin/` (built and tested with 23.1.8-4). `AC79_SDK` holds the three SDK files a package carries
 (`base/tools/setup_toolchain.sh --only ac79-sdk` fetches them).
