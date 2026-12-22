@@ -786,6 +786,30 @@ void drone_chord_inside(drone_t *d, uint32_t n, int32_t note, uint32_t chord, ui
     }
 }
 
+int drone_chord_out(drone_t *d, uint32_t n, uint32_t spread)
+{
+    cluster_t *c = &d->edit[n % DRONE_CLUSTERS];
+    uint32_t k, i;
+    int32_t st, ct;
+    for (k = 0; k < DRONE_CHORDS * DRONE_VOICINGS * 2u; k++) {      /* only offsets that are a chord's: anyone's own stay */
+        for (i = 0; i < DRONE_OSCS; i++) {
+            ct = chord_voice(&CHORD[k / (DRONE_VOICINGS * 2u)], VOICE6[k / 2u % DRONE_VOICINGS][i], (int)(k & 1u), &st);
+            while (st > 24)
+                st -= 12;
+            if (c->osc[i].offset_st != st || c->osc[i].fine_ct != ct)
+                break;
+        }
+        if (i < DRONE_OSCS)
+            continue;
+        for (i = 0; i < DRONE_OSCS; i++)
+            c->osc[i].offset_st = c->osc[i].fine_ct = 0;
+        if (!c->spread)
+            c->spread = (uint8_t)spread;
+        return 1;
+    }
+    return 0;
+}
+
 /* ----------------------------------------------------------------- scenes --- */
 static void copy(void *to, const void *from, uint32_t n)
 {

@@ -122,7 +122,9 @@ int main(int argc, char **argv)
         uint32_t m = drone_chord_mask(i), got = 0, in = 0; drone_chord_all(&d, q, i, v, ju); drone_chord_inside(&d, 4, q, i, v, ju);
         for (j = 0; j < 8; j++) { int ct = j == 4 ? q * 100 : d.edit[j].root_ct, near = (int)floor((ct + 50) / 100.0), k = ((near - q) % 12 + 12) % 12; bad += !(m >> k & 1) || abs(ct - near * 100) > (ju ? 18 : 0); got |= 1u << k; }
         for (j = 0; j < 6; j++) { int k = ((d.edit[4].osc[j].offset_st) % 12 + 12) % 12; bad += !(m >> k & 1) || abs(d.edit[4].osc[j].offset_st) > 24; in |= 1u << k; }
-        bad += in != m || d.edit[4].spread; }
+        bad += in != m || d.edit[4].spread;
+        bad += !drone_chord_out(&d, 4, 77) || d.edit[4].spread != 77; for (j = 0; j < 6; j++) bad += d.edit[4].osc[j].offset_st || d.edit[4].osc[j].fine_ct;
+        d.edit[4].osc[2].offset_st = 5; bad += drone_chord_out(&d, 4, 9) || d.edit[4].osc[2].offset_st != 5; d.edit[4].osc[2].offset_st = 0; }
       sprintf(b, "14 chords x 3 voicings x 27 roots, equal and pure: %d wrong notes", bad); ok(!bad, b); }
     /* a scene saved by 0.2 */
     { uint8_t old[DRONE_SCENE_V1_SIZE]; drone_scene_factory(3, &s); memcpy(old, &s, sizeof old); old[0] = 1; old[16 + 7] = 80; ok(drone_scene_upgrade(old, &s2) && s2.motion[0].morph == 40 && s2.motion[7].pan == 56 && s2.master.motion == 64 && !memcmp(s2.cluster, s.cluster, sizeof s.cluster), "a scene saved by 0.2 reads in, its movement kept"); old[0] = 7; ok(!drone_scene_upgrade(old, &s2), "a broken one is refused"); }

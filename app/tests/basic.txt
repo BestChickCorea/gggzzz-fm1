@@ -472,6 +472,59 @@ wait 60
 tap SEQ
 wait 60
 expect all 1
+expect each 0
+# the whole chord inside all eight, from one key
+key 9 down 100 0
+wait 60
+key 9 up
+wait 60
+expect root1 200
+expect spread1 0
+expect root4 200
+expect spread4 0
+expect root8 200
+expect spread8 0
+expect tone2 4
+expect tone3 7
+# a knob: another chord in all eight; a drone put an octave down stays there
+tap HOME
+wait 60
+turn SELECT -9
+wait 1000
+turn K1 -12
+wait 1000
+expect root1 -1000
+tap SEQ
+wait 60
+expect all 1
+turn K1 1
+wait 1000
+expect chord 1
+expect tone2 3
+expect root1 -1000
+expect root2 200
+expect root8 200
+tap HOME
+wait 60
+turn SELECT 5
+wait 1000
+expect tone2 3
+turn SELECT -9
+wait 1000
+tap SEQ
+wait 60
+turn K1 -1
+wait 1000
+expect tone2 4
+# EACH GETS 1 NOTE: shared out; the chords inside are gone and the spreads back
+turn K3 1
+wait 1000
+expect each 1
+expect tone2 0
+expect root1 -1000
+expect root2 200
+expect root4 902
+expect spread1 93
 key 7 down 100 0
 wait 60
 key 7 up
@@ -497,12 +550,16 @@ turn K2 -1
 wait 1000
 expect voicing 0
 expect root3 316
-turn K4 1
+tap SEQ
+wait 60
+turn K2 1
 wait 1000
 expect root3 300
-turn K4 -1
+turn K2 -1
 wait 1000
-turn K3 -200
+tap SEQ
+wait 60
+turn K4 -200
 wait 1000
 expect spread1 0
 expect spread8 0

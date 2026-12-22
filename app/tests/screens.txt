@@ -107,6 +107,11 @@ key 7 up
 wait 60
 wait 1200
 shot screen-chord.png
+turn K3 1
+wait 1500
+shot screen-chordnotes.png
+turn K3 -1
+wait 1000
 turn SELECT -6
 wait 1000
 key 11 down 100 0

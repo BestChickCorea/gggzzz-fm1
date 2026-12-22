@@ -72,7 +72,7 @@ typedef struct {
     uint8_t version, scene, morph_i, release_i;  /* the times: indices into TIMES */
     uint8_t touch_dest, midi_mode, midi_ch;
     int8_t octave, tune;
-    uint8_t chord, chord_how;                    /* the CHORD page: voicing | one drone << 2 | equal << 3 | then next << 4 */
+    uint8_t chord, chord_how;                    /* the CHORD page: voicing | one drone << 2 | equal << 3 | then next << 4 | over all: a note each << 5 */
     uint8_t glide;                               /* its glide: 1 + an index into TIMES; 0 = 0.5 s */
 } settings_t;
 static settings_t set;
@@ -105,7 +105,7 @@ static void storage_load(void)
     if (n != (int)sizeof set || set.magic != SET_MAGIC || set.version != 1u || set.scene >= DRONE_SCENES
         || set.morph_i >= NTIMES || set.release_i >= NTIMES || set.touch_dest >= TOUCH_DESTS
         || set.midi_mode >= MIDI_MODES || set.midi_ch > 16u || set.octave < -2 || set.octave > 2 || set.tune < -50
-        || set.tune > 50 || set.chord >= DRONE_CHORDS || (set.chord_how & 3u) >= DRONE_VOICINGS || set.chord_how > 31u || set.glide > NTIMES)
+        || set.tune > 50 || set.chord >= DRONE_CHORDS || (set.chord_how & 3u) >= DRONE_VOICINGS || set.chord_how > 63u || set.glide > NTIMES)
         settings_defaults();
     n = plat_store_load(OBJ_SCENES, scenes, sizeof scenes);
     if (n == (int)(DRONE_SCENES * DRONE_SCENE_V1_SIZE)) {    /* 0.1's and 0.2's: spread out in place, the last first */
@@ -150,6 +150,7 @@ static struct {
     uint8_t all, osc_all;                        /* SELECT past 8 (or past 6 in OSC ZOOM): every one of them */
     uint8_t all_was;                             /* the selection before CHORD, which keeps its own */
     uint8_t save_key, rec_done, copy_from;
+    uint8_t spread_was[DRONE_CLUSTERS];          /* each drone's spread before a chord went into it */
     uint8_t chord_went;                          /* AFTER KEY = NEXT: a key has put its chord in the selected drone */
     uint32_t save_at, rec_at, enc_at[2 + 4];
     uint8_t latch, latch_used, solo_lock;     /* ARP: every punch-in latches; used while held */
@@ -307,6 +308,7 @@ static uint32_t voicing(void) { return set.chord_how & 3u; }
 static int one_drone(void) { return set.chord_how >> 2 & 1u; }     /* CHORD: into the selected drone, not over all eight */
 static int pure(void) { return !(set.chord_how >> 3 & 1u); }
 static int then_next(void) { return set.chord_how >> 4 & 1u; }
+static int note_each(void) { return set.chord_how >> 5 & 1u; }     /* over all eight: shared out, a note a drone; else the whole chord in every one */
 static cluster_t *cl(void) { return &eng.edit[ui.cl]; }
 
 static char *put_fade(char *p, uint32_t at, int out)     /* a fade's seconds: 0.05, 0.7, 10 */
@@ -334,22 +336,46 @@ static int32_t chord_root(void)                  /* what the chord stands on now
     return one_drone() ? (cl()->root_ct + 4850) / 100 - 48 : ui.chord_note;     /* (one drone: its own root, to the semitone) */
 }
 
-static void chord_play(int32_t root, int key)   /* key: a key asked for this root; else a knob, and one drone's root stays to the cent */
+/* the whole chord into a drone. key: a key asked for this root. Else a knob did: one drone keeps its own root to the cent,
+ * and each of all eight its octave and its detune */
+static void chord_into(uint32_t n, int32_t root, int key)
+{
+    cluster_t *c = &eng.edit[n];
+    int32_t ct = c->root_ct;
+    if (!key && !one_drone()) {
+        const int32_t off = ct - root * 100, oct = (off + 60600) / 1200 - 50, cents = off - oct * 1200;
+        ct = root * 100 + oct * 1200 + (cents >= -50 && cents <= 50 ? cents : 0);
+        while (ct > DRONE_ROOT_MAX)
+            ct -= 1200;
+        while (ct < DRONE_ROOT_MIN)
+            ct += 1200;
+    }
+    if (c->spread)
+        ui.spread_was[n] = c->spread;
+    drone_chord_inside(&eng, n, root, set.chord, voicing(), pure());
+    if (!key)
+        c->root_ct = (int16_t)ct;
+}
+
+static void chord_play(int32_t root, int key)
 {
     uint32_t i, f, any = 0;
-    const int32_t was = cl()->root_ct;
     if (root == -128)
         return;
     f = plat_lock();
     if (one_drone()) {
-        drone_chord_inside(&eng, ui.cl, root, set.chord, voicing(), pure());
-        if (!key)
-            cl()->root_ct = (__typeof__(cl()->root_ct))was;
+        chord_into(ui.cl, root, key);
         eng.edit[ui.cl].on = 1;
     } else {
-        drone_chord_all(&eng, root, set.chord, voicing(), pure());
-        for (i = 0; i < DRONE_CLUSTERS; i++)
+        if (note_each())
+            drone_chord_all(&eng, root, set.chord, voicing(), pure());
+        for (i = 0; i < DRONE_CLUSTERS; i++) {
+            if (note_each())                     /* (a chord on each note of a chord is mud) */
+                drone_chord_out(&eng, i, ui.spread_was[i] ? ui.spread_was[i] : 64u);
+            else
+                chord_into(i, root, key);
             any |= eng.edit[i].on;
+        }
         for (i = 0; !any && i < 5u; i++)
             eng.edit[i].on = 1;
     }
@@ -410,12 +436,12 @@ enum {
     P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_LAST_DRONE = P_OUT,
     P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_O_WAVE, P_RESET, P_LAST_OSC = P_RESET,
     P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO, P_LAST_SOUND = P_ECHO,
-    P_CHORD, P_VOICING, P_TUNING, P_AFTER, P_GLIDE, P_LAST_CHORD = P_GLIDE,
+    P_CHORD, P_VOICING, P_EACH, P_TUNING, P_AFTER, P_GLIDE, P_LAST_CHORD = P_GLIDE,
     P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, NPARAMS
 };
 /* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
 enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
-       R_WAVE, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH };
+       R_WAVE, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH };
 typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
 static const param_t PARAM[NPARAMS] = {
     [P_NONE] = {"", 0, 0, R_LIST, 0},
@@ -436,6 +462,7 @@ static const param_t PARAM[NPARAMS] = {
     [P_DRIFT] = {"DRIFT", 0, 127, R_DRIFT, 1}, [P_MOTION] = {"ALL MOTION", 0, 127, R_MOTION, 1}, [P_CHORUS] = {"CHORUS", 0, 127, R_PCT, 1},
     [P_GRAIN] = {"GRAIN", 0, 127, R_GRAIN, 1}, [P_ECHO] = {"ECHO TIME", 1, 127, R_ECHO, 1},
     [P_CHORD] = {"CHORD", 0, DRONE_CHORDS - 1, R_CHORD, 1}, [P_VOICING] = {"VOICING", 0, DRONE_VOICINGS - 1, R_VOICING, 1},
+    [P_EACH] = {"EACH GETS", 0, 1, R_EACH, 1},
     [P_TUNING] = {"TUNING", 0, 1, R_TUNING, 1}, [P_AFTER] = {"AFTER KEY", 0, 1, R_AFTER, 1}, [P_GLIDE] = {"GLIDE", 0, 11, R_TIME, 1},
     [P_TIME] = {"SCENE TIME", 0, 11, R_TIME, 1}, [P_RELEASE] = {"RELEASE", 0, 11, R_TIME, 1},
     [P_NOTES] = {"MIDI NOTES", 0, MIDI_MODES - 1, R_NOTES, 1}, [P_CH] = {"MIDI CH", 0, 16, R_CH, 1},
@@ -451,7 +478,7 @@ static const uint8_t LAYOUT[NPAGES][2][6] = {
     [PG_FX] = {{P_CUTOFF, P_RESO, P_FOLD, P_SPACE, P_NONE, P_NONE}, {P_CHORUS, P_GRAIN, P_ECHO, P_VOWEL, P_NONE, P_NONE}},
     [PG_MOTION] = {{P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_COPY, P_SHAPE}, {P_RATE, P_M_PITCH, P_DRIFT, P_MOTION, P_COPY, P_SHAPE}},
     [PG_SETUP] = {{P_NOTES, P_CH, P_TOUCH, P_TUNE, P_NONE, P_NONE}, {P_NONE}},
-    [PG_CHORD] = {{P_CHORD, P_VOICING, P_SPREAD, P_TUNING, P_TABLE, P_WAVE_A}, {P_CHORD, P_VOICING, P_GLIDE, P_AFTER, P_TABLE, P_WAVE_A}},
+    [PG_CHORD] = {{P_CHORD, P_VOICING, P_EACH, P_SPREAD, P_TABLE, P_WAVE_A}, {P_CHORD, P_TUNING, P_GLIDE, P_AFTER, P_TABLE, P_WAVE_A}},
     [PG_FADE] = {{P_IN, P_OUT, P_TIME, P_RELEASE, P_NONE, P_NONE}, {P_NONE}},
 };
 static int two_rows(void)
@@ -505,6 +532,7 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_ECHO: return (int32_t)DRONE_ECHO_AT(eng.extra.echo);
     case P_CHORD: return set.chord;
     case P_VOICING: return (int32_t)voicing();
+    case P_EACH: return note_each();
     case P_TUNING: return !pure();
     case P_AFTER: return then_next();
     case P_GLIDE: return set.glide ? set.glide - 1 : 2;
@@ -571,6 +599,7 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_ECHO: eng.extra.echo = u; break;
     case P_CHORD: set.chord = u; break;
     case P_VOICING: set.chord_how = (uint8_t)((set.chord_how & ~3u) | u); break;
+    case P_EACH: set.chord_how = (uint8_t)((set.chord_how & ~32u) | (v ? 32u : 0u)); break;
     case P_TUNING: set.chord_how = (uint8_t)((set.chord_how & ~8u) | (v ? 8u : 0u)); break;
     case P_AFTER: set.chord_how = (uint8_t)((set.chord_how & ~16u) | (v ? 16u : 0u)); break;
     case P_GLIDE: set.glide = (uint8_t)(v + 1); break;
@@ -587,6 +616,8 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
 /* what a control edits now: a bit for each drone, or each oscillator, or bit 0 */
 static uint32_t targets(uint32_t id)
 {
+    if (id == P_EACH && one_drone())             /* (one drone always gets the whole chord) */
+        return 0;
     if (id > P_LAST_OSC)
         return 1u;
     if (id > P_LAST_DRONE)
@@ -631,6 +662,7 @@ static void param_text(uint32_t id, int32_t x, char *v)
     case R_RESET: put(v, "TURN >"); break;
     case R_CHORD: put(v, drone_chord_name((uint32_t)x)); break;
     case R_VOICING: put(v, VOICINGS[x]); break;
+    case R_EACH: put(v, x ? "1 NOTE" : "CHORD"); break;
     case R_TUNING: put(v, x ? "EQUAL" : "PURE"); break;
     case R_AFTER: put(v, x ? "NEXT" : "STAY"); break;
     case R_TIME: put_t(v, (uint32_t)x); break;
@@ -654,7 +686,7 @@ static void param_show(uint32_t id, knob_t *o)
     if (id == P_NONE)
         return;
     if (!t) {                                    /* cross-FM into an odd drone: there is none */
-        put(o->val, "NONE");
+        put(o->val, id == P_EACH ? "CHORD" : "NONE");
         return;
     }
     x = param_get(id, n);
@@ -712,7 +744,7 @@ static void knob_turn(uint32_t k, int32_t n)
     else
         set_touched();
     if (id >= P_CHORD && id <= P_TUNING)
-        chord_play(chord_root(), 0);
+        chord_play(chord_root(), id == P_EACH);     /* (shared out or whole: from the key's root again) */
     ui.knob_hot = (uint8_t)(k + 1u);
     ui.held_at = now;
     ui.redraw = 1;
@@ -1712,6 +1744,7 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "shape", 5)) *got = eng.motion[(what[5] - '1') & 7].shape;
     else if (!strcmp(what, "pan")) *got = cl()->osc[ui.osc].pan;
     else if (!strcmp(what, "chord")) *got = set.chord;
+    else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
     else if (!strcmp(what, "undos")) *got = hist_at;
     else if (!strcmp(what, "echo")) *got = (int)(drone_echo_ms(eng.extra.echo) + 0.5f);

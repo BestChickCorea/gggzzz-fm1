@@ -373,6 +373,7 @@ const char *drone_chord_name(uint32_t chord);
 uint32_t drone_chord_mask(uint32_t chord);      /* bit n: the interval n (0 .. 11) is in it */
 void drone_chord_all(drone_t *d, int32_t note, uint32_t chord, uint32_t voicing, int just);
 void drone_chord_inside(drone_t *d, uint32_t cluster, int32_t note, uint32_t chord, uint32_t voicing, int just);
+int drone_chord_out(drone_t *d, uint32_t cluster, uint32_t spread);     /* a chord inside it goes; its table is back, at spread. 0: there was none */
 void drone_mutate(drone_t *d);              /* one random oscillator to a consonant interval */
 const char *drone_wave_name(uint32_t w);
 const char *drone_spread_name(uint32_t t);
