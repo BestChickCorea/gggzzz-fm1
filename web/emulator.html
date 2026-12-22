@@ -121,6 +121,7 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
       <ul>
         <li><b>SELECT</b> chooses a drone, or <b>SEL</b> all of them. The knobs change what's selected, on every page.</li>
         <li><b>Chords:</b> press <b>SEQ</b>. The keys become a piano: one press puts the whole chord in all eight drones. <b>KNOB 1</b> changes the chord, <b>KNOB 2</b> its voicing. SELECT a drone to put the chord inside it.</li>
+        <li><b>One oscillator:</b> press <b>EDIT</b>. <b>SELECT</b> picks it and a key sets its note; hold the key to hear it alone.</li>
         <li><b>Latch:</b> hold <b>ARP</b> and press a black key, and it stays on. Tap ARP to let go.</li>
         <li><b>Pages:</b> <b>EDIT</b> each oscillator, <b>LFO</b> motion, <b>ENV</b> fades, <b>FX</b> effects, <b>PLAY</b> perform, <b>GLO</b> setup. Press the same button again for its second page; <b>HOME</b> goes back.</li>
         <li><b>SAVE</b>, then <b>hold</b> a scene key, keeps what you hear. <b>REC</b> undoes; hold it to redo.</li>
@@ -408,16 +409,16 @@ function blit(fb) {
 }
 let zoomed = 'play';
 function lights(d) {
-  /* the page that's up, from its button: in Zoom and Chord the keys do something else, so say what */
-  const mode = d.lit >>> 4 & 1 ? 'zoom' : d.lit >>> 9 & 1 ? 'chord' : 'play';
+  /* the page that's up, from its button: in Zoom and Chord the keys are notes, so say which */
+  const mode = d.lit >>> 4 & 1 || d.lit >>> 9 & 1 ? 'notes' : 'play';
   if (mode !== zoomed) {
     zoomed = mode;
     WHITE.forEach((k, w) => {
       const n = NOTE[k % 12] + (3 + Math.floor((k + 5) / 12));
-      capEls[w].textContent = mode === 'chord' ? n : w > 7 ? 'SCENE ' + (w - 7) : mode === 'play' ? 'DRONE ' + (w + 1) : w < 6 ? 'OSC ' + (w + 1) : w === 6 ? '◂ DRONE' : 'DRONE ▸';
-      capEls[w].classList.toggle('zoom', mode === 'chord' || (mode !== 'play' && w < 8));
+      capEls[w].textContent = mode === 'notes' ? n : w > 7 ? 'SCENE ' + (w - 7) : 'DRONE ' + (w + 1);
+      capEls[w].classList.toggle('zoom', mode === 'notes');
     });
-    fnEls.forEach(([k, e, t]) => { e.textContent = mode === 'chord' ? NOTE[k % 12] : t; });
+    fnEls.forEach(([k, e, t]) => { e.textContent = mode === 'notes' ? NOTE[k % 12] : t; });
   }
   for (let i = 0; i < 14; ++i) { btnEls[i].classList.toggle('lit', !!(d.lit >>> i & 1)); btnEls[i].classList.toggle('dim', !(d.lit >>> i & 1) && !!(d.dim >>> i & 1)); }
   for (let i = 0; i < 27; ++i) { keyEls[i].classList.toggle('lit', !!(d.litKeys >>> i & 1)); keyEls[i].classList.toggle('dim', !(d.litKeys >>> i & 1) && !!(d.dimKeys >>> i & 1)); }

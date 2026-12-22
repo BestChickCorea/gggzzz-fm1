@@ -153,7 +153,7 @@ static struct {
     uint8_t spread_was[DRONE_CLUSTERS];          /* each drone's spread before a chord went into it */
     uint8_t chord_went;                          /* AFTER KEY = NEXT: a key has put its chord in the selected drone */
     uint32_t save_at, rec_at, enc_at[2 + 4];
-    uint8_t latch, latch_used, solo_lock;     /* ARP: every punch-in latches; used while held */
+    uint8_t latch, latch_used, solo_lock, pick_solo;     /* ARP: every punch-in latches; used while held */
     uint8_t second, peek_second;                 /* the page's second page is up */
     int8_t chord_note;                           /* the chord over all eight: its root, semitones from C4; -128 none yet */
     uint8_t knob_hot;                            /* the knob just turned, 1 .. 4 */
@@ -622,7 +622,7 @@ static uint32_t targets(uint32_t id)
         return 1u;
     if (id > P_LAST_DRONE)
         return ui.osc_all ? (1u << DRONE_OSCS) - 1u : 1u << ui.osc;
-    return (ui.all ? 0xFFu : 1u << ui.cl) & (id == P_XFM || id == P_RING ? 0xAAu : 0xFFu);     /* (only 2, 4, 6, 8 take these) */
+    return (ui.all && ui.page != PG_ZOOM ? 0xFFu : 1u << ui.cl) & (id == P_XFM || id == P_RING ? 0xAAu : 0xFFu);     /* (only 2, 4, 6, 8 take these) */
 }
 /* the one whose value is shown: the last one chosen, where it's among them */
 static uint32_t lead(uint32_t id, uint32_t t)
@@ -836,20 +836,40 @@ static void scene_key(uint32_t i)                /* an upper white key went down
 }
 
 /* ---- the panel ---- */
-/* OSC ZOOM: the lower white keys pick. 1 .. 6 an oscillator (held: solo), 7 and 8 the drone before and after */
-static void zoom_key(uint32_t i)
+/* where the table puts oscillator i of a drone, cents from its root, as TENSION has it */
+static int32_t table_ct(const cluster_t *c, uint32_t i)
 {
-    char t[8];
-    if (i >= DRONE_OSCS)
-        ui.cl = (uint8_t)((ui.cl + (i == DRONE_OSCS ? DRONE_CLUSTERS - 1u : 1u)) % DRONE_CLUSTERS);
+    const float o = kSpreadTables[c->table][i] * (float)c->spread * (float)eng.master.tension * (1200.0f / (127.0f * 64.0f));
+    return (int32_t)(o + (o < 0.0f ? -0.5f : 0.5f));
+}
+static int32_t osc_ct(const cluster_t *c, uint32_t i) { return c->root_ct + table_ct(c, i) + c->osc[i].offset_st * 100 + c->osc[i].fine_ct; }
+
+/* OSC ZOOM: every key is a note, for the oscillator SELECT is on: exactly that note, whatever the table adds, and past
+ * the two octaves an oscillator reaches, the nearest octave of it. ALL six: the drone's root goes there, its shape kept */
+static void zoom_note(uint32_t k)
+{
+    const int32_t note = ((int32_t)k - 7) * 100;     /* key 0 is F3 */
+    cluster_t *c = cl();
+    char t[12];
+    undo_mark();
+    if (ui.osc_all)
+        c->root_ct = (int16_t)note;
     else {
-        ui.osc = (uint8_t)i;
-        ui.osc_all = 0;
+        const int32_t d = note - c->root_ct - table_ct(c, ui.osc);
+        int32_t st = (d + 12050) / 100 - 120;            /* to the nearest semitone, below nought too */
+        const int32_t fine = d - st * 100;
+        while (st > 24)
+            st -= 12;
+        while (st < -24)
+            st += 12;
+        c->osc[ui.osc].offset_st = (int8_t)st;
+        c->osc[ui.osc].fine_ct = (int8_t)fine;
     }
+    ui.dirty = 1;
     ui.redraw = 1;
-    put_n(t, (i >= DRONE_OSCS ? ui.cl : ui.osc) + 1);
+    put_name(t, ui.osc_all ? note : osc_ct(c, ui.osc));
     if (ann_on())
-        ann_say(i >= DRONE_OSCS ? "DRONE " : "OSC ", t, ANN_NOW);
+        ann_say(t, 0, ANN_NOW);
 }
 
 /* CHORD: every key is a note */
@@ -871,9 +891,9 @@ static void chord_key(uint32_t k)
         ann_say(t, 0, ANN_NOW);
 }
 
-static uint32_t solo_of(uint32_t i)              /* the solo that white key i asks for on this page; 0 none */
+static uint32_t solo_here(void)                  /* the solo of the oscillator OSC ZOOM is on; 0 none */
 {
-    return ui.page == PG_ZOOM && i < DRONE_OSCS ? 1u + ui.cl * DRONE_OSCS + i : 0u;
+    return ui.page == PG_ZOOM && !ui.osc_all ? 1u + ui.cl * DRONE_OSCS + ui.osc : 0u;
 }
 
 static void punches_off(void)
@@ -901,19 +921,17 @@ static void key_change(uint32_t k, int down, uint32_t now)
         chord_key(k);
         return;
     }
-    for (i = 0; down && i < 8u; i++) {
-        const uint32_t solo = solo_of(i);
-        if (WHITE[i] != k || ui.page != PG_ZOOM)
-            continue;
+    if (down && ui.page == PG_ZOOM && !ui.saving) {
         ui.pick_keys |= 1u << k;
-        if (solo && latching()) {      /* with ARP: alone until it's pressed again */
-            ui.solo_lock = (uint8_t)(ui.solo_lock == solo ? 0u : solo);
+        if (ui.btn >> B_ARP & 1u) {              /* with ARP held: alone, or not any more; the note stays */
+            ui.solo_lock = (uint8_t)(ui.solo_lock ? 0u : solo_here());
             ui.latch_used = 1;
-        } else if (ui.solo_lock && solo)
-            ui.solo_lock = (uint8_t)(ui.solo_lock == solo ? 0u : solo);     /* it follows where you go */
-        zoom_key(i);
-        if (ui.solo_lock && !solo_of(i))         /* (7 and 8: another drone) */
-            ui.solo_lock = 0;
+            ui.pick_solo = 0;
+            ui.redraw = 1;
+        } else {
+            ui.pick_solo = 1;
+            zoom_note(k);
+        }
         return;
     }
     for (i = 0; i < 8u; i++) {
@@ -981,9 +999,10 @@ static void keys_held(void)                      /* pressure: the touchplates an
 {
     const uint32_t play = ui.keys & ~ui.pick_keys, now = plat_ms();
     uint32_t i, solo = ui.solo_lock;
-    for (i = 0; i < 8u; i++)                     /* a picking key held past a tap: that one alone */
-        if (solo_of(i) && (ui.keys & ui.pick_keys) >> WHITE[i] & 1u && now - ui.down_at[WHITE[i]] > 220u)
-            solo = solo_of(i);
+    if (ui.page == PG_ZOOM && ui.pick_solo && solo_here())      /* a note held past a tap: that oscillator alone. A silent drone: at once */
+        for (i = 0; i < NKEYS; i++)
+            if ((ui.keys & ui.pick_keys) >> i & 1u && (!cl()->on || now - ui.down_at[i] > 220u))
+                solo = solo_here();
     if (solo != eng.solo) {
         eng.solo = (uint8_t)solo;
         ui.redraw = 1;
@@ -1009,30 +1028,69 @@ static void octave_step(int32_t n)
     app_say("OCTAVE", t);
 }
 
-/* SELECT and SEL: at 0 .. 7, or 8 for ALL; in OSC ZOOM 0 .. 5, or 6 */
-static void select_to(int32_t at)
+static void chord_where(void)                    /* CHORD has a selection of its own, kept: over all, or into one */
 {
-    const int zoom = ui.page == PG_ZOOM;
-    const int32_t most = zoom ? DRONE_OSCS : DRONE_CLUSTERS;
-    char t[4];
-    if (ui.saving)
+    if (ui.page != PG_CHORD)
         return;
-    at = clamp(at, 0, most);
-    if (at < most)
-        *(zoom ? &ui.osc : &ui.cl) = (uint8_t)at;
-    *(zoom ? &ui.osc_all : &ui.all) = (uint8_t)(at == most);
-    if (ui.page == PG_CHORD) {                   /* where the chord goes: over all, or into one */
-        set.chord_how = (uint8_t)((set.chord_how & ~4u) | (ui.all ? 0u : 4u));
-        ui.chord_went = 0;
-        set_touched();
-    }
+    set.chord_how = (uint8_t)((set.chord_how & ~4u) | (ui.all ? 0u : 4u));
+    ui.chord_went = 0;
+    set_touched();
+}
+
+/* where SELECT is: a drone, 0 .. 7, or 8 for ALL. In OSC ZOOM: an oscillator, 0 .. 47, drone after drone; with all six, by drones */
+static void select_said(void)
+{
+    char t[8], *p = put_n(t, ui.cl + 1);
     if (ui.solo_lock)
-        ui.solo_lock = (uint8_t)(ui.osc_all ? 0u : solo_of(ui.osc));
+        ui.solo_lock = (uint8_t)solo_here();     /* (a solo goes along) */
     ui.turned = 1;
     ui.redraw = 1;
-    put_n(t, at + 1);
-    if (ann_on())
-        ann_say(at == most ? (zoom ? "ALL SIX" : "ALL DRONES") : zoom ? "OSC " : "DRONE ", at == most ? 0 : t, ANN_NOW);
+    if (!ann_on())
+        return;
+    if (ui.page != PG_ZOOM)
+        ann_say(ui.all ? "ALL DRONES" : "DRONE ", ui.all ? 0 : t, ANN_NOW);
+    else {
+        *p++ = '.';
+        if (ui.osc_all)
+            put(p, "ALL");
+        else
+            put_n(p, ui.osc + 1);
+        ann_say("OSC ", t, ANN_NOW);
+    }
+}
+
+static void select_turn(int32_t n)
+{
+    int32_t at;
+    if (ui.saving)
+        return;
+    if (ui.page == PG_ZOOM && ui.osc_all)
+        ui.cl = (uint8_t)clamp(ui.cl + n, 0, DRONE_CLUSTERS - 1);
+    else if (ui.page == PG_ZOOM) {
+        at = clamp(ui.cl * (int32_t)DRONE_OSCS + ui.osc + n, 0, DRONE_CLUSTERS * DRONE_OSCS - 1);
+        ui.cl = (uint8_t)((uint32_t)at / DRONE_OSCS);
+        ui.osc = (uint8_t)((uint32_t)at % DRONE_OSCS);
+    } else {
+        at = clamp((ui.all ? (int32_t)DRONE_CLUSTERS : ui.cl) + n, 0, DRONE_CLUSTERS);
+        ui.all = (uint8_t)(at == DRONE_CLUSTERS);
+        if (!ui.all)
+            ui.cl = (uint8_t)at;
+        chord_where();
+    }
+    select_said();
+}
+
+static void select_all(void)                     /* SEL: all of them, or back to the one */
+{
+    if (ui.saving)
+        return;
+    if (ui.page == PG_ZOOM)
+        ui.osc_all ^= 1u;
+    else {
+        ui.all ^= 1u;
+        chord_where();
+    }
+    select_said();
 }
 
 /* a page's button: there; there already, its second page and back */
@@ -1084,11 +1142,7 @@ static void button(uint32_t b)
     case B_OCTDN: octave_step(-1); return;
     case B_OCTUP: octave_step(1); return;
     case B_ARP: ui.latch_used = 0; return;       /* (what a tap does is decided when it's let go) */
-    case B_SEL: {                                /* the whole selection, or back to the one */
-        const int zoom = ui.page == PG_ZOOM;
-        select_to(*(zoom ? &ui.osc_all : &ui.all) ? (zoom ? ui.osc : ui.cl) : zoom ? (int32_t)DRONE_OSCS : (int32_t)DRONE_CLUSTERS);
-        return;
-    }
+    case B_SEL: select_all(); return;
     default: return;
     }
     ui.peek_b = (uint8_t)b;                      /* held while a knob is turned, it's only a visit */
@@ -1156,10 +1210,8 @@ static void input(void)
             ui.redraw = 1;                       /* (the bar fills) */
     }
     e = plat_enc(EN_SELECT);
-    if (e) {
-        const int zoom = ui.page == PG_ZOOM;
-        select_to((zoom ? (ui.osc_all ? (int32_t)DRONE_OSCS : ui.osc) : ui.all ? (int32_t)DRONE_CLUSTERS : ui.cl) + e);
-    }
+    if (e)
+        select_turn(e);
     for (k = 0; k < 4u; k++)
         knob_turn(k, plat_enc((int)(EN_K1 + k)));
     knob_turn(4u, plat_enc(EN_PRESET));
@@ -1193,8 +1245,17 @@ static void lights(void)
         plat_lights(b, k | (ui.keys & ui.pick_keys), db, dk, 2);
         return;
     }
+    if (ui.page == PG_ZOOM && !ui.saving) {      /* a piano: the six notes glow, the selected one lit */
+        for (i = 0; i < DRONE_OSCS; i++) {
+            const int32_t at = (osc_ct(cl(), i) + 12050) / 100 - 120 + 7;
+            if (at >= 0 && at < (int32_t)NKEYS)
+                *(ui.osc_all || i == ui.osc ? &k : &dk) |= 1u << at;
+        }
+        plat_lights(b, k | (ui.keys & ui.pick_keys), db, dk & ~k, 2);
+        return;
+    }
     for (i = 0; i < 8u; i++) {
-        const int on = ui.page == PG_ZOOM ? i == ui.osc || (ui.osc_all && i < DRONE_OSCS) : eng.edit[i].on || eng.touch[i];
+        const int on = eng.edit[i].on || eng.touch[i];
         *(on ? &k : &dk) |= 1u << WHITE[i];
         *(i == ui.scene || i + 1u == ui.blended ? &k : &dk) |= 1u << WHITE[8u + i];
     }
@@ -1275,7 +1336,7 @@ static void draw_title(void)
     }
     /* the right side stays: which scene (or, where the keys don't play, what they do), and what is on */
     if (marked)
-        put(t, ui.page == PG_ZOOM ? "KEYS PICK" : "KEYS: NOTES");
+        put(t, "KEYS: NOTES");
     else {
         p = put(put(put_n(t, ui.scene + 1), " "), scenes[ui.scene].name);
         if (ui.dirty)
@@ -1346,8 +1407,7 @@ static void draw_zoom(void)
         const uint16_t hue = dim ? shade(HUE[ui.cl], 5) : me ? HUE[ui.cl] : shade(HUE[ui.cl], 11);
         const uint32_t wa = q->wave < DRONE_WAVES ? q->wave : c->wave_a, wb = q->wave < DRONE_WAVES ? q->wave : c->wave_b;
         const int16_t *a = mem.tab[wa][2], *b = mem.tab[wb][2];
-        const float tab = kSpreadTables[c->table][i] * (float)c->spread * (1.0f / 127.0f) * (float)eng.master.tension * (1.0f / 64.0f);
-        const int32_t ct = c->root_ct + (int32_t)(tab * 1200.0f + (tab < 0.0f ? -0.5f : 0.5f)) + q->offset_st * 100 + q->fine_ct;
+        const int32_t ct = osc_ct(c, i);
         char t[16];
         x = 1 + (int32_t)i * 40;
         cv_rect(x, 0, 38, 119, me ? C_LINE : C_BLACK);
@@ -1744,6 +1804,7 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "shape", 5)) *got = eng.motion[(what[5] - '1') & 7].shape;
     else if (!strcmp(what, "pan")) *got = cl()->osc[ui.osc].pan;
     else if (!strcmp(what, "chord")) *got = set.chord;
+    else if (!strncmp(what, "note", 4)) *got = osc_ct(cl(), (uint32_t)(what[4] - '1') % 6u);
     else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
     else if (!strcmp(what, "undos")) *got = hist_at;
