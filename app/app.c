@@ -345,6 +345,7 @@ static void page_to(uint32_t p)
 {
     ui.page = (uint8_t)p;
     eng.solo = 0;
+    ui.msg_until = 0;                            /* (the title shows at once) */
     ui.redraw = 1;
     ui.knob_hot = 0;
     if (ann_on())
@@ -924,7 +925,4 @@ int app_expect(const char *what, int *got)
     else return 0;
     return 1;
 }
-#endif
-#ifdef __wasm__                                  /* the emulator's page: which page is up, to label its keys */
-__attribute__((used, visibility("default"))) uint32_t web_app_page(void) { return ui.page; }
 #endif

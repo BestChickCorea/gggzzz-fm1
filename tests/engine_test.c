@@ -109,7 +109,8 @@ int main(int argc, char **argv)
     /* chorus and ring mod do something, and stay in range */
     for (i = 0; i < 2; i++) { double r0, p0; static float x0[88200], x1[88200]; double df = 0; drone_init(&d, &md); drone_init(&e, &me); drone_scene_factory(1, &s); s.extra.chorus = 0; memset(&s.master.drift, 0, 2); for (j = 0; j < 8; j++) s.cluster[j].ring = 0;
         drone_scene_recall(&d, &s, 0); if (i) s.cluster[1].ring = 127; else s.extra.chorus = 127; drone_scene_recall(&e, &s, 0); t_ms = 0; run(&d, 1.5, 0, 0, 0); run(&d, 0.9, x0, &p0, &r0); t_ms = 0; run(&e, 1.5, 0, 0, 0); run(&e, 0.9, x1, &pk, &rms);
-        for (j = 0; j < 79000; j++) df += (x0[j] - x1[j]) * (x0[j] - x1[j]); df = sqrt(df / 79000);
+        for (j = 0; j < 79000; j++) df += (x0[j] - x1[j]) * (x0[j] - x1[j]);
+        df = sqrt(df / 79000);
         sprintf(b, "%s: %.1f dB louder, %.0f%% of the sound changed", i ? "ring mod" : "chorus", 20 * log10(rms / r0), 100 * df / r0); ok(fabs(20 * log10(rms / r0)) < 3 && df / r0 > 0.1 && pk < 0.95, b); }
     /* everything on, every punch-in held, then panic */
     drone_scene_factory(6, &s); for (j = 0; j < 8; j++) s.cluster[j].on = 1;

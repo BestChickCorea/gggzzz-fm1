@@ -342,7 +342,7 @@ class Fm1Engine {
     if (R) R.set(new Float32Array(this.mem.buffer, ex.web_out_r(), n));
   }
   publish() {
-    const ex = this.ex, msg = { type: 'frame', lit: ex.web_lit_buttons() >>> 0, litKeys: ex.web_lit_keys() >>> 0, dim: ex.web_dim_buttons() >>> 0, dimKeys: ex.web_dim_keys() >>> 0, page: ex.web_app_page ? ex.web_app_page() : 0 };
+    const ex = this.ex, msg = { type: 'frame', lit: ex.web_lit_buttons() >>> 0, litKeys: ex.web_lit_keys() >>> 0, dim: ex.web_dim_buttons() >>> 0, dimKeys: ex.web_dim_keys() >>> 0 };
     const transfer = [];
     const said = ex.web_said_len();
     if (said) { msg.said = new Uint8Array(this.mem.buffer, ex.web_said_buf(), said).slice(); ex.web_said_clear(); transfer.push(msg.said.buffer); }
@@ -401,8 +401,9 @@ function blit(fb) {
 }
 let zoomed = false;
 function lights(d) {
-  if ((d.page === 1) !== zoomed) {                       /* in OSC ZOOM the lower white keys pick oscillators */
-    zoomed = d.page === 1;
+  const inZoom = !!(d.lit >>> 4 & 1);                    /* EDIT lit: OSC ZOOM, where the lower white keys pick oscillators */
+  if (inZoom !== zoomed) {
+    zoomed = inZoom;
     for (let w = 0; w < 8; w++) { capEls[w].textContent = !zoomed ? 'DRONE ' + (w + 1) : w < 6 ? 'OSC ' + (w + 1) : w === 6 ? '◂ CLUSTER' : 'CLUSTER ▸'; capEls[w].classList.toggle('zoom', zoomed); }
   }
   for (let i = 0; i < 14; ++i) { btnEls[i].classList.toggle('lit', !!(d.lit >>> i & 1)); btnEls[i].classList.toggle('dim', !(d.lit >>> i & 1) && !!(d.dim >>> i & 1)); }
