@@ -4,6 +4,10 @@ app/web/
 firmware-usb.json
 node_modules/
 firmware.json
+# not published until it has run on a real FM-1
+/site/Buzz Box Installer.html
+/site/buzz-box.fwsc
+/site/SHA256SUMS
 
 # the announcement copy is kept privately (Project "FM !"), not in the public repository
 docs/announcement.md
