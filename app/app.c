@@ -769,6 +769,7 @@ static void page_to(uint32_t p)
     ui.saving = ui.save_key = ui.second = 0;
     ui.page = (uint8_t)p;
     eng.solo = 0;
+    eng.listen = 0;
     ui.solo_lock = 0;
     ui.chord_went = 0;
     ui.msg_until = 0;                            /* (the title shows at once) */
@@ -1477,6 +1478,140 @@ static void draw_keyboard(void)
     cv_blit(0, 30);
 }
 
+/* EFFECTS: what comes out, low to high: 20 Hz to 20 kHz, 22 pixels an octave, with the filter's curve over it, the notes
+ * that sound as ticks under it, and the lowest and highest of them by name */
+#define SP_N (DRONE_HEARD / 2u)
+#define SP_BARS 74u
+static float sp_re[SP_N], sp_im[SP_N], sp_bar[SP_BARS];
+static uint32_t sp_top;                          /* the loudest bin: 10.8 Hz each */
+
+static void spectrum(void)                       /* the last 93 ms: 4096 samples as 2048 complex ones */
+{
+    const uint32_t from = eng.heard_at;
+    uint32_t i, j, k, len;
+    float best = 0.0f;
+    for (i = 0, j = 0; i < SP_N; i++) {          /* windowed, and in bit-reversed order */
+        const float a = 0.5f - 0.5f * fm_cosf(2.0f * FM_PI * (float)(2u * i) / (float)DRONE_HEARD);
+        const float b = 0.5f - 0.5f * fm_cosf(2.0f * FM_PI * (float)(2u * i + 1u) / (float)DRONE_HEARD);
+        sp_re[j] = (float)eng.heard[(from + 2u * i) & (DRONE_HEARD - 1u)] * a;
+        sp_im[j] = (float)eng.heard[(from + 2u * i + 1u) & (DRONE_HEARD - 1u)] * b;
+        for (k = SP_N >> 1; j & k; k >>= 1)
+            j ^= k;
+        j |= k;
+    }
+    for (len = 1; len < SP_N; len <<= 1)
+        for (k = 0; k < len; k++) {
+            const float wr = fm_cosf(FM_PI * (float)k / (float)len), wi = -fm_sinf(FM_PI * (float)k / (float)len);
+            for (i = k; i < SP_N; i += 2u * len) {
+                const float r = sp_re[i + len] * wr - sp_im[i + len] * wi, m = sp_re[i + len] * wi + sp_im[i + len] * wr;
+                sp_re[i + len] = sp_re[i] - r;
+                sp_im[i + len] = sp_im[i] - m;
+                sp_re[i] += r;
+                sp_im[i] += m;
+            }
+        }
+    for (i = 1; i <= SP_N / 2u; i++) {           /* the two halves apart; each bin's power, 1 = a full sine, in re */
+        const uint32_t o = SP_N - i;
+        const float er = 0.5f * (sp_re[i] + sp_re[o]), ei = 0.5f * (sp_im[i] - sp_im[o]);
+        const float dr = 0.5f * (sp_im[i] + sp_im[o]), di = -0.5f * (sp_re[i] - sp_re[o]);
+        const float wr = fm_cosf(FM_PI * (float)i / (float)SP_N), wi = -fm_sinf(FM_PI * (float)i / (float)SP_N);
+        const float r = dr * wr - di * wi, m = dr * wi + di * wr;
+        const float a = 4.0f / (32768.0f * (float)DRONE_HEARD), s = a * a;
+        const float lo = ((er + r) * (er + r) + (ei + m) * (ei + m)) * s, hi = ((er - r) * (er - r) + (ei - m) * (ei - m)) * s;
+        sp_re[i] = lo;
+        sp_re[o] = hi;
+    }
+    sp_re[0] = 0.0f;
+    for (i = 1; i < SP_N; i++)
+        if (sp_re[i] > best) {
+            best = sp_re[i];
+            sp_top = i;
+        }
+}
+
+static char *put_hz(char *p, float hz)
+{
+    const int32_t h = (int32_t)(hz * (hz < 1000.0f ? 1.0f : 0.01f) + 0.5f);
+    if (hz < 1000.0f)
+        return put(put_n(p, h), " HZ");
+    p = put_n(p, h / 10);
+    *p++ = '.';
+    *p++ = (char)('0' + h % 10);
+    return put(p, " KHZ");
+}
+
+static void draw_spectrum(void)
+{
+    static const struct { int16_t x; const char *t; } AXIS[6] = {{23, "30"}, {61, "100"}, {96, "300"}, {135, "1K"}, {170, "3K"}, {207, "10K"}};
+    static uint32_t turn;
+    const float bin = DRONE_SR / (float)DRONE_HEARD;
+    float g = 1.0f, k = 1.0f, lo = 1.0e9f, hi = 0.0f;
+    uint32_t i, n, b;
+    int32_t x, y, last = 0, lo_ct = 0, hi_ct = 0;
+    char t[24], *p;
+    eng.listen = 1;
+    if (!(turn++ & 1u))
+        spectrum();
+    cv_begin(240, 120, C_BLACK);
+    for (i = 0; i < 6u; i++) {
+        cv_rect(AXIS[i].x, 18, 1, 80, C_LINE);
+        cv_text(AXIS[i].x - text_w(&FONT_T, AXIS[i].t) / 2, 108, &FONT_T, AXIS[i].t, C_GRAY);
+    }
+    for (b = 0; b < SP_BARS; b++) {              /* each bar: the loudest bin in it; low down, where bins are wider, between two */
+        const float f0 = 20.0f * fm_exp2f((float)b * (3.0f / 22.0f)) / bin, f1 = f0 * 1.0991f;
+        const uint32_t i0 = (uint32_t)f0, i1 = (uint32_t)f1;
+        float v = 0.0f, db;
+        if (i1 == i0)
+            v = sp_re[i0] + (sp_re[i0 + 1u] - sp_re[i0]) * (0.5f * (f0 + f1) - (float)i0);
+        else
+            for (i = i0 + 1u; i <= i1 && i < SP_N; i++)
+                v = fm_maxf(v, sp_re[i]);
+        db = 3.0103f * fm_log2f(v + 1.0e-12f);
+        db = fm_clampf((db + 84.0f) * (80.0f / 72.0f), 0.0f, 80.0f);
+        sp_bar[b] = db > sp_bar[b] ? db : fm_maxf(sp_bar[b] - 2.5f, db);     /* up at once, down slowly */
+        y = (int32_t)sp_bar[b];
+        cv_rect(10 + (int32_t)b * 3, 98 - y, 2, y, C_AMB);
+    }
+    if (eng.frame) {
+        g = eng.frame->master.g;
+        k = eng.frame->master.k;
+    }
+    for (x = 0; x < 222; x += 2) {               /* the filter: level where it lets through, up where it rings, down where it cuts */
+        const float w = fm_minf(20.0f * fm_exp2f((float)x * (1.0f / 22.0f)) * (1.0f / DRONE_SR), 0.49f);
+        const float r = fm_tanf(FM_PI * w) / g, q = 1.0f - r * r;
+        y = 44 + (int32_t)fm_clampf(3.345f * fm_log2f(q * q + k * k * r * r + 1.0e-9f), -26.0f, 53.0f);
+        if (x && !(last > 96 && y > 96))
+            cv_line(8 + x, last, 10 + x, y, C_WHITE);
+        last = y;
+    }
+    cv_rect(8, 98, 224, 1, C_DIM);
+    for (n = 0; n < DRONE_CLUSTERS; n++)         /* the notes under it: where each oscillator's pitch is */
+        for (i = 0; i < DRONE_OSCS; i++) {
+            const int32_t ct = sung_ct(n, i);
+            const float o = (float)(ct - 4800) * (1.0f / 1200.0f), hz = 261.6256f * fm_exp2f(fm_clampf(o, -7.0f, 5.0f));
+            if (!eng.edit[n].osc[i].vol || eng.ctl.gate[n] + eng.ctl.swell[n] < 0.02f)
+                continue;
+            if (hz < lo)
+                lo = hz, lo_ct = ct - 4800;
+            if (hz > hi)
+                hi = hz, hi_ct = ct - 4800;
+            x = 10 + (int32_t)(22.0f * fm_log2f(hz * 0.05f));
+            cv_rect(clamp(x, 6, 232), 101, 2, 5, HUE[n]);
+        }
+    if (hi > 0.0f) {
+        p = put_name(put(t, "LOW "), lo_ct);
+        *p++ = ' ';
+        put_hz(p, lo);
+        cv_text(6, 1, &FONT_T, t, C_WHITE);
+        p = put_name(put(t, "HIGH "), hi_ct);
+        *p++ = ' ';
+        put_hz(p, hi);
+        cv_text(234 - text_w(&FONT_T, t), 1, &FONT_T, t, C_WHITE);
+    } else
+        cv_text(6, 1, &FONT_T, "NO DRONE IS SOUNDING", C_QUIET);
+    cv_blit(0, 30);
+}
+
 /* OSC ZOOM: the six side by side. Each: its number, the note it plays, its wave as it is now, its level (the bar) and
  * its place left to right (the tick under it) */
 static void draw_zoom(void)
@@ -1848,6 +1983,8 @@ void app_frame(void)
             draw_motion();
         } else if (ui.page == PG_CHORD) {
             draw_chord();
+        } else if (ui.page == PG_FX) {
+            draw_spectrum();
         } else {
             draw_keyboard();
         }
@@ -1891,6 +2028,7 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "note", 4)) *got = osc_ct(cl(), (uint32_t)(what[4] - '1') % 6u);
     else if (!strncmp(what, "loud", 4)) *got = (int)(eng.ctl.gate[(what[4] - '1') & 7] * 100.0f + 0.5f);
     else if (!strncmp(what, "sung", 4)) *got = sung(ui.cl, (uint32_t)(what[4] - '1') % 6u);
+    else if (!strcmp(what, "peakhz")) *got = (int)((float)sp_top * DRONE_SR / (float)DRONE_HEARD + 0.5f);
     else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
     else if (!strcmp(what, "undos")) *got = hist_at;

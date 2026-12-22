@@ -636,6 +636,10 @@ DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr
         g += (gain - g) * 0.004f;                           /* MASTER glides */
         lr[2u * i] = (int32_t)(fm_clampf(l, -0.9999f, 0.9999f) * g * 8388607.0f);
         lr[2u * i + 1u] = (int32_t)(fm_clampf(r, -0.9999f, 0.9999f) * g * 8388607.0f);
+        if (d->listen) {
+            d->heard[d->heard_at] = (int16_t)(fm_clampf((l + r) * 0.5f, -1.0f, 1.0f) * 32767.0f);
+            d->heard_at = (d->heard_at + 1u) & (DRONE_HEARD - 1u);
+        }
         if (!(i & 7u)) {
             d->scope[d->scope_at] = (int8_t)(fm_clampf(l, -1.0f, 1.0f) * 127.0f);
             d->scope_at = (d->scope_at + 1u) & (DRONE_SCOPE - 1u);

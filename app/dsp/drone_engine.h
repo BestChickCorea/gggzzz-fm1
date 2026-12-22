@@ -114,6 +114,7 @@ typedef struct {
     osc_param_t osc[DRONE_OSCS];
 } cluster_t;                                /* 48 bytes */
 
+#define DRONE_HEARD 4096u                    /* 93 ms: a power of two */
 #define DRONE_ROOT_MIN (-4800)
 #define DRONE_ROOT_MAX 3600
 static inline int32_t clamp_ct(int32_t ct) { return ct < DRONE_ROOT_MIN ? DRONE_ROOT_MIN : ct > DRONE_ROOT_MAX ? DRONE_ROOT_MAX : ct; }
@@ -331,6 +332,8 @@ typedef struct {
     int32_t morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS];                  /* Q15.16, as last ramped to */
     drone_share_t share[2];                 /* [0] CPU0's, [1] CPU1's */
     drone_fx_t fx;
+    int16_t heard[DRONE_HEARD];             /* what came out last, both sides, every sample, going round: for the spectrum. Kept while listen is set */
+    uint32_t heard_at, listen;
     int8_t scope[DRONE_SCOPE];              /* the left side, one sample in 8, going round: for the screen */
     uint32_t scope_at;
     drone_mem_t *mem;
