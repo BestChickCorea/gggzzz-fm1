@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "drone_engine.h"
+static drone_t d, e;
+static drone_mem_t md, me;
+static int fails;
+static void ok(int c, const char *w) { printf("  %s %s\n", c ? "ok  " : "FAIL", w); fails += !c; }
+static double t_ms;
+static void block(drone_t *x, int32_t *lr, int two)
+{
+    drone_block_begin(x);
+    if (two) {
+        drone_render_pairs(x, 0, DRONE_PAIRS - DRONE_CPU1_PAIRS, &x->share[0]);
+        drone_render_pairs(x, DRONE_PAIRS - DRONE_CPU1_PAIRS, DRONE_PAIRS, &x->share[1]);
+    } else {
+        memset(&x->share[1], 0, sizeof x->share[1]);
+        drone_render_pairs(x, 0, DRONE_PAIRS, &x->share[0]);
+    }
+    drone_block_finish(x, lr, 1.0f);
+}
+static void run(drone_t *x, double sec, float *out, double *peak, double *rms)
+{
+    static int32_t lr[2 * DRONE_BLOCK];
+    double p = 0, s = 0; long n = (long)(sec * DRONE_SR / DRONE_BLOCK), i; int k;
+    for (i = 0; i < n; i++) {
+        for (t_ms += DRONE_BLOCK * 1000.0 / DRONE_SR; t_ms >= 1.0; t_ms -= 1.0) drone_control_tick(x);
+        block(x, lr, 1);
+        for (k = 0; k < 256; k++) { double v = lr[k] / 8388607.0; if (fabs(v) > p) p = fabs(v); s += v * v; if (out) out[i * 256 + k] = (float)v; }
+    }
+    if (peak) *peak = p;
+    if (rms) *rms = sqrt(s / (n * 256.0));
+}
+static void wav(const char *f, const float *x, long n)
+{
+    FILE *o = fopen(f, "wb"); uint32_t h[11] = {0x46464952, 36 + n * 2, 0x45564157, 0x20746d66, 16, 0x20001, 44118, 44118 * 4, 0x100004, 0x61746164, n * 2}; long i;
+    fwrite(h, 4, 11, o); for (i = 0; i < n; i++) { int16_t s = (int16_t)(x[i] * 32767); fwrite(&s, 2, 1, o); } fclose(o);
+}
+int main(int argc, char **argv)
+{
+    static const double R[8][6] = {{0}, {.5, .25, 1, 0, 1.5, 2}, {1, 2, 3, 4, 5, 6}, {1, .5, 1.25, 1.5, 1.875, 2.25}, {1, .75, 1.2, 1.5, 1.75, 2},
+        {1, 2. / 3, 1.5, 1.125, 27. / 16, 81. / 64}, {1, .5, 1. / 3, .25, .4, 4. / 7}, {1, sqrt(2), sqrt(3), sqrt(5), M_E, M_PI}};
+    double worst = 0, pk, rms; int i, j; char b[160];
+    drone_scene_t s, s2;
+    static int32_t a1[256], a2[256];
+    for (i = 1; i < 8; i++) for (j = 0; j < 6; j++) if (R[i][j] > 0) worst = fmax(worst, fabs(log2(R[i][j]) - kSpreadTables[i][j]) * 1200);
+    sprintf(b, "spread tables against their ratios: worst %.3f cents", worst); ok(worst < 0.02, b);
+    drone_init(&d, &md);
+    run(&d, 1, 0, &pk, 0); ok(pk < 1e-6, "silent at the start");
+
+    /* pitch: every root, no drift; the increment against exact maths, and the phase accumulator's own count */
+    drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); s.master.tension = 64; s.master.cutoff = 127;
+    worst = 0;
+    for (i = -48; i <= 36; i += 7) {
+        for (j = 0; j < 8; j++) { s.cluster[j].root_ct = i * 100; s.cluster[j].spread = 127; s.cluster[j].table = j; s.cluster[j].on = 1; }
+        drone_scene_recall(&d, &s, 0); run(&d, 1.5, 0, 0, 0);
+        for (j = 0; j < 48; j++) { double hz = 261.625565 * pow(2, i / 12.0 + kSpreadTables[j / 6][j % 6]), got = d.osc[j].inc * (double)DRONE_SR / 4294967296.0;
+            if (hz < 8000) worst = fmax(worst, fabs(1200 * log2(got / hz))); }
+    }
+    sprintf(b, "pitch over 7 octaves, all tables: worst %.3f cents", worst); ok(worst < 0.1, b);
+
+    /* two shares give what one core gives, to the bit; with cross-FM, morph, swaps */
+    drone_init(&d, &md); drone_init(&e, &me);
+    drone_scene_factory(6, &s); for (j = 0; j < 8; j++) s.cluster[j].on = 1;
+    drone_scene_recall(&d, &s, 1); drone_scene_recall(&e, &s, 1);
+    { int same = 1; long n; for (n = 0; n < 700; n++) { for (j = 0; j < 3; j++) { drone_control_tick(&d); drone_control_tick(&e); }
+        if (n == 300) { drone_scene_factory(1, &s2); drone_scene_recall(&d, &s2, 1); drone_scene_recall(&e, &s2, 1); }
+        block(&d, a1, 1); block(&e, a2, 0); same &= !memcmp(a1, a2, sizeof a1); }
+      ok(same, "two cores' shares and one core's: the same samples"); }
+
+    /* aliasing: a saw at 3.5 kHz, all energy off its harmonics */
+    drone_init(&d, &md); drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); s.master.tension = 64; s.master.cutoff = 127;
+    for (j = 0; j < 8; j++) s.cluster[j].on = 0;
+    s.cluster[0].on = 1; s.cluster[0].root_ct = 3600; s.cluster[0].spread = 0; s.cluster[0].wave_a = s.cluster[0].wave_b = WAVE_SAW; s.cluster[0].width = 0;
+    for (j = 1; j < 6; j++) s.cluster[0].osc[j].vol = 0;
+    drone_scene_recall(&d, &s, 0); run(&d, 5, 0, 0, 0);
+    { static float x[2 * 44160]; double f0 = d.osc[0].inc * (double)DRONE_SR / 4294967296.0, tot = 0, har = 0; long n = 44032, k; int h; run(&d, 1.0, x, 0, 0);
+      int pass;
+      for (k = 0; k < n; k++) tot += x[2 * k] * x[2 * k];
+      for (pass = 0; pass < 4; pass++)      /* fit each harmonic and take it away; again, for what leaked between them */
+          for (h = 0; h * f0 < 22000; h++) { double c = 0, q = 0, w = 2 * M_PI * h * f0 / DRONE_SR, g = h ? 2.0 / n : 1.0 / n;
+              for (k = 0; k < n; k++) { c += x[2 * k] * cos(w * k); q += x[2 * k] * sin(w * k); }
+              for (k = 0; k < n; k++) x[2 * k] -= (float)(g * (c * cos(w * k) + q * sin(w * k))); }
+      for (k = 0; k < n; k++) har += x[2 * k] * x[2 * k];
+      { double db = 10 * log10(fmax(har, 1e-12) / tot); sprintf(b, "a saw at 2.1 kHz: everything but its harmonics %.0f dB down", -db); ok(db < -55, b); } }
+
+    /* every scene: sounds, doesn't clip, and a WAV to listen to */
+    for (i = 0; i < 8; i++) {
+        float *x = malloc(sizeof *x * 2 * 44200 * 8); double st = 0; long k, n = 2 * 44032L * 6;
+        drone_init(&d, &md); drone_scene_factory(i, &s); drone_scene_recall(&d, &s, 0.1f); run(&d, 6.0, x, &pk, &rms);
+        for (k = 88000; k + 2 < n; k++) st = fmax(st, fabs(x[k + 2] - 2 * x[k] + (k >= 2 ? x[k - 2] : 0)));
+        sprintf(b, "%-12s peak %5.1f dB, rms %5.1f dB", s.name, 20 * log10(pk), 20 * log10(rms)); ok(pk < 0.95 && rms > 0.03, b);
+        if (argc > 1) { char f[200]; sprintf(f, "%s/scene%d.wav", argv[1], i + 1); wav(f, x, n); }
+        free(x);
+    }
+    /* everything on, every punch-in held, then panic */
+    drone_scene_factory(6, &s); for (j = 0; j < 8; j++) s.cluster[j].on = 1;
+    drone_scene_recall(&d, &s, 0.1f); for (j = 0; j < 9; j++) d.punch[j] = 127; for (j = 0; j < 8; j++) d.touch[j] = 127;
+    run(&d, 4, 0, &pk, 0); { int fin = isfinite(d.fx.lp1[0]) && isfinite(d.fx.env) && isfinite(d.mem->dl[5]); sprintf(b, "all 48 with every punch-in: peak %.2f, still finite", pk); ok(pk <= 1.0 && fin, b); }
+    memset(d.punch, 0, sizeof d.punch); memset(d.touch, 0, sizeof d.touch); for (j = 0; j < 8; j++) d.edit[j].on = 0; d.master.space = 0;
+    run(&d, 8, 0, 0, 0); run(&d, 1, 0, &pk, 0); sprintf(b, "let go: silent again (peak %.1e)", pk); ok(pk < 1e-3, b);
+    drone_scene_capture(&d, &s2); memcpy(s2.name, s.name, 12); ok(drone_scene_valid(&s2), "a captured scene is valid"); s2.cluster[3].table = 9; ok(!drone_scene_valid(&s2), "a bad one is refused");
+    printf(fails ? "%d FAILED\n" : "engine: all passed\n", fails); return fails;
+}

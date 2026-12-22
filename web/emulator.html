@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Buzz Box Emulator</title>
+<!-- Buzz Box on the M-VAVE FM-1, in the browser. The firmware's own app (app/app.c and the engine in app/dsp/),
+     on fm1-base's host platform, compiled to WebAssembly: it draws the 240x240 screen, sets the lights and makes the
+     sound, exactly as the host simulator that the tests run. This page is only the hardware around it.
+     Made by tools/make_emulator.py from web/emulator.html and app/build/emu/app.wasm. -->
+<style>
+:root {
+  --page: #efece6; --ink: #1d2126; --dim: #5b626a; --line: #d3cec6; --accent: #a85a00;
+  --body: #ebe3cf; --body2: #ddd3bb; --print: #2a2b2e; --well: #2c2f35; --rubber: #474b53; --rubberDown: #5a5f68;
+  --btn: #3a3e45; --btnDown: #2a2d32; --btnText: #e7e9ec;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #121417; --ink: #e8eaed; --dim: #a0a8b2; --line: #2c3036; --accent: #f0a050; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 18px max(4vw, 14px) 40px; }
+a { color: var(--accent); }
+header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+h1 { font-size: 26px; letter-spacing: -.02em; margin: 0; }
+.sub { color: var(--dim); margin: 2px 0 0; max-width: 60ch; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.tools button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.tools button:hover, .tools button:focus-visible { border-color: var(--dim); }
+.tools button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#stage { position: relative; width: 100%; }
+/* ---- the device, drawn after the FM-1's own layout ---- */
+#dev { position: relative; transform-origin: 0 0; border-radius: 30px; user-select: none; -webkit-user-select: none; touch-action: none;
+  background: linear-gradient(175deg, var(--body), var(--body2)); box-shadow: 0 1px 0 #ffffff80 inset, 0 -2px 0 #00000014 inset, 0 22px 44px #0000003a, 0 3px 8px #00000030; }
+.brand { position: absolute; left: 440px; top: 302px; width: 120px; text-align: center; color: var(--print); font: 800 15px/1 system-ui, sans-serif; letter-spacing: .06em; }
+.model { position: absolute; right: 40px; top: 16px; color: #6b6556; font: 700 10px/1 system-ui, sans-serif; letter-spacing: .28em; }
+.bezel { position: absolute; left: 380px; top: 40px; width: 240px; height: 240px; border-radius: 4px; background: #000; box-shadow: 0 0 0 12px #16181b, 0 0 0 13px #00000040; }
+#screen { width: 240px; height: 240px; display: block; image-rendering: pixelated; border-radius: 2px; }
+.off { position: absolute; inset: 0; display: grid; place-items: center; background: #050607; color: #8a929c; font: 13px system-ui, sans-serif; text-align: center; cursor: pointer; border: 0; width: 100%; }
+.off strong { display: block; color: #fff; font-size: 16px; margin-bottom: 4px; }
+.knob { position: absolute; width: 60px; height: 60px; border-radius: 50%; cursor: ns-resize; touch-action: none; outline: none;
+  background: radial-gradient(circle at 35% 30%, #3a3d42, #16181b 62%, #0c0d0f); box-shadow: 0 4px 7px #0006, 0 0 0 3px #00000022; }
+.knob::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: repeating-conic-gradient(#ffffff10 0 5deg, transparent 5deg 10deg); }
+.knob i { position: absolute; left: 50%; top: 5px; width: 3px; height: 14px; margin-left: -1.5px; border-radius: 2px; background: #e9e9e9; transform-origin: 1.5px 25px; }
+.knob.pot i { background: #ff5a3c; box-shadow: 0 0 6px #ff5a3c; }
+.knob:focus-visible { box-shadow: 0 4px 7px #0006, 0 0 0 3px var(--accent); }
+.knob.small { width: 50px; height: 50px; }
+.knob.small i { top: 4px; height: 11px; transform-origin: 1.5px 21px; }
+.lbl { position: absolute; color: var(--print); font: 700 10px/1 system-ui, sans-serif; letter-spacing: .1em; text-align: center; width: 100px; margin-left: -50px; pointer-events: none; }
+.btn { position: absolute; width: 54px; height: 34px; border-radius: 7px; cursor: pointer; touch-action: none; border: 0; padding: 0; outline: none;
+  background: linear-gradient(#41454c, var(--btn)); box-shadow: 0 2px 0 #121316, 0 3px 6px #0005; }
+.btn.down { transform: translateY(2px); background: var(--btnDown); box-shadow: 0 0 0 #121316, 0 1px 2px #0005; }
+.btn:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
+.btn b { position: absolute; left: 0; right: 0; top: 12px; text-align: center; color: var(--btnText); font: 700 10px/1 system-ui, sans-serif; letter-spacing: .06em; transition: color .06s, text-shadow .06s; }
+.btn.lit b { color: #7fd0ff; text-shadow: 0 0 6px #4ab4ff; }
+.btn.dim b { color: #9fb6c6; }
+.btn.oct { width: 62px; height: 30px; }
+.btn.long b { font-size: 8.5px; letter-spacing: 0; }
+.btn.oct b { top: 10px; }
+.well { position: absolute; left: 26px; top: 360px; width: 948px; height: 230px; border-radius: 22px; background: var(--well); box-shadow: 0 2px 0 #ffffff60, 0 3px 10px #0004 inset; }
+.key { position: absolute; border-radius: 15px; cursor: pointer; touch-action: none; background: linear-gradient(#53575f, var(--rubber)); box-shadow: 0 3px 0 #1d1f23, 0 4px 8px #0006; }
+.key.w { width: 50px; height: 108px; }
+.key.b { width: 44px; height: 70px; }
+.key.down { background: var(--rubberDown); transform: translateY(2px); box-shadow: 0 1px 0 #1d1f23, 0 2px 4px #0006; }
+.key i { position: absolute; left: 50%; top: 50%; width: 26px; height: 4px; margin: -2px 0 0 -13px; border-radius: 2px; background: #2b2e33; transition: background .05s, box-shadow .05s; }
+.key.lit i { background: #7fd0ff; box-shadow: 0 0 9px 2px #4ab4ffaa; }
+.key.dim i { background: #3e5f75; }
+.key .cap { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font: 700 10px/1 ui-monospace, monospace; color: #9aa0a8; pointer-events: none; }
+.cap2 { position: absolute; width: 50px; text-align: center; color: #b4bac2; font: 700 8.5px/1 system-ui, sans-serif; letter-spacing: .02em; pointer-events: none; }
+.key .fn { position: absolute; left: 0; right: 0; top: 11px; text-align: center; color: #dfe3e8; font: 700 9px/1 system-ui, sans-serif; pointer-events: none; }
+.key::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 4px; height: calc(var(--p, 0) * (100% - 8px)); border-radius: 11px; background: #ffb43c66; pointer-events: none; }
+.key.held { outline: 3px solid var(--accent); }
+.note { position: absolute; color: #9aa0a8; font: 700 9px/1 system-ui, sans-serif; letter-spacing: .1em; }
+/* ---- around the device ---- */
+.said { margin: 10px 0 0; min-height: 1.5em; font: 600 14px/1.5 ui-monospace, "SF Mono", monospace; color: var(--ink); }
+.said span { color: var(--dim); font-weight: 400; }
+.msg { color: var(--dim); font-size: 13px; min-height: 1.4em; margin-top: 4px; }
+.msg.bad { color: #d24a3a; }
+.guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px 28px; margin-top: 22px; }
+.guide h2 { font-size: 15px; margin: 0 0 6px; }
+.guide p, .guide li { color: var(--dim); font-size: 14px; margin: 0 0 6px; }
+.guide ul { padding-left: 18px; margin: 0; }
+kbd { font: 12px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; color: var(--ink); }
+footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div>
+      <h1>Buzz Box on the FM-1</h1>
+      <p class="sub">The Buzz Box firmware in your browser: the same C that runs on the M-VAVE FM-1 draws the screen, lights the buttons and keys, and makes the sound. <span id="build"></span> <a href="Buzz Box Guide.html">Read the guide</a>.</p>
+    </div>
+    <div class="tools">
+      <button type="button" id="midiBtn">Connect MIDI keyboard</button>
+      <button type="button" id="speakBtn" aria-pressed="false" title="Read the screen aloud with the browser's voice">Speak the screen</button>
+      <button type="button" id="saveBtn">Back up</button>
+      <button type="button" id="loadBtn">Restore</button>
+      <button type="button" id="resetBtn">Factory reset</button>
+      <input type="file" id="loadFile" accept=".buzzbak" hidden>
+    </div>
+  </header>
+  <div id="stage"><div id="dev" role="application" aria-label="Buzz Box on the FM-1"></div></div>
+  <p class="said" id="said" aria-live="polite"><span>The screen says:</span> <b id="saidText">(turn it on)</b></p>
+  <p class="msg" id="msg" role="status"></p>
+  <div class="guide">
+    <section>
+      <h2>First sound</h2>
+      <ul>
+        <li>Click or tap the screen to turn it on.</li>
+        <li><b>Tap</b> one of the first eight white keys: its drone latches on. Tap again: it fades out.</li>
+        <li><b>Hold</b> one to swell it. <b>Slide up while holding</b> to press harder (the FM-1 feels real pressure).</li>
+        <li>The next eight white keys are <b>scenes 1–8</b>: tap one and everything glides there. Hold two for halfway between.</li>
+        <li>The <b>black keys</b> are punch-ins: they act while you hold them. The last one is Panic: it fades every drone out.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Shaping it</h2>
+      <ul>
+        <li><b>SELECT</b> picks a cluster. <b>KNOB 1–4</b>: root, spread, morph, cross-FM. <b>PRESETS</b> is the spread table, <b>ALGORITHM</b> wave A (hold <b>SEL</b> for wave B).</li>
+        <li><b>EDIT</b> zooms into the cluster's six oscillators. <b>PLAY</b> is the Perform page, <b>FX</b> the master effects, <b>LFO</b> drift and motion, <b>GLO</b> setup.</li>
+        <li><b>SAVE</b>, then a scene key, keeps what you hear in that scene.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>The computer keyboard</h2>
+      <ul>
+        <li><kbd>A</kbd>–<kbd>K</kbd> are the touchplates, <kbd>L</kbd> <kbd>;</kbd> <kbd>'</kbd> scenes 1–3, the row above the black keys. <b>Right-click</b> a key to hold it down.</li>
+        <li><kbd>Shift</kbd> is SEL held. <kbd>Z</kbd> <kbd>X</kbd> octave, <kbd>Space</kbd> Perform, <kbd>Esc</kbd> HOME, <kbd>Enter</kbd> SAVE.</li>
+        <li><kbd>←</kbd> <kbd>→</kbd> SELECT, <kbd>↑</kbd> <kbd>↓</kbd> PRESETS, <kbd>,</kbd> <kbd>.</kbd> ALGORITHM; <kbd>1</kbd>–<kbd>8</kbd> turn KNOB 1–4 down and up.</li>
+        <li>Every knob and button can be reached with <kbd>Tab</kbd>: arrows turn a knob, <kbd>Space</kbd> presses a button.</li>
+      </ul>
+    </section>
+  </div>
+  <footer id="foot">
+    Buzz Box is an unofficial firmware, not made or endorsed by M-VAVE. The emulator is the firmware's app on fm1-base's host platform (MPL-2.0, Charles Vestal) and felucca-bsp (MPL-2.0); screen fonts Barlow (SIL Open Font License). <span id="hash"></span>
+  </footer>
+</main>
+<script>
+'use strict';
+const WASM_B64 = "{{WASM_B64}}";
+const BUILD = "{{BUILD}}";
+const $ = id => document.getElementById(id);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const toB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+const KEYPFX = 'buzzbox.emu.';
+
+/* ---- the panel. Indices are the firmware's (fm1-base plat.h): buttons B_FX .. B_OCTUP, encoders EN_SELECT .. EN_K4 ---- */
+const BTN = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY/STOP', 'REC', 'OCT−', 'OCT+'];
+const BTN_SAY = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY STOP', 'REC', 'octave down', 'octave up'];
+const EN = { SELECT: 0, ALGO: 1, PRESET: 2, K1: 3, K2: 4, K3: 5, K4: 6 };
+const dev = $('dev');
+const N = Math.min(innerWidth, document.documentElement.clientWidth) < 700, DW = N ? 520 : 1000, DH = N ? 976 : 610;   /* a phone: stacked, the keys in two rows */
+dev.style.width = DW + 'px'; dev.style.height = DH + 'px';
+function el(tag, cls, x, y, html) { const e = document.createElement(tag); if (cls) e.className = cls; e.style.left = x + 'px'; e.style.top = y + 'px'; if (html) e.innerHTML = html; dev.appendChild(e); return e; }
+{ const m = el('div', 'model', 0, 16, 'BUZZ BOX'); m.style.left = ''; }
+if (!N) el('div', 'brand', 440, 302, 'M-VAVE');
+const bezel = el('div', 'bezel', N ? 140 : 380, N ? 44 : 40);
+const canvas = document.createElement('canvas'); canvas.id = 'screen'; canvas.width = 240; canvas.height = 240;
+canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'The FM-1 screen'); bezel.appendChild(canvas);
+const offEl = document.createElement('button'); offEl.type = 'button'; offEl.className = 'off';
+offEl.innerHTML = '<div><strong>Turn on</strong>Click to power up<br>(the browser needs a click for sound)</div>'; bezel.appendChild(offEl);
+const sctx = canvas.getContext('2d'), imgData = sctx.createImageData(240, 240);
+
+let scale = 1;
+const knobs = [];
+function knob(enc, x, y, label, small) {
+  const k = el('div', 'knob' + (small ? ' small' : ''), x, y, '<i></i>');
+  const size = small ? 50 : 60;
+  el('div', 'lbl', x + size / 2, y + size + 9, label);
+  k.tabIndex = 0; k.setAttribute('role', 'slider'); k.setAttribute('aria-label', label + ' encoder: arrow keys turn it');
+  k.setAttribute('aria-valuetext', 'turns freely');
+  const st = { el: k, angle: 0 };
+  const turn = d => { st.angle += d * 15; k.firstChild.style.transform = `rotate(${st.angle}deg)`; send({ type: 'enc', role: enc, n: d }); };
+  let lastY = null, acc = 0;
+  k.addEventListener('pointerdown', e => { power(); k.setPointerCapture(e.pointerId); lastY = e.clientY; acc = 0; e.preventDefault(); k.focus(); });
+  k.addEventListener('pointermove', e => { if (lastY === null) return; acc += (lastY - e.clientY) / scale; lastY = e.clientY; while (Math.abs(acc) >= 8) { const d = Math.sign(acc); acc -= 8 * d; turn(d); } });
+  const end = () => { lastY = null; };
+  k.addEventListener('pointerup', end); k.addEventListener('pointercancel', end);
+  k.addEventListener('wheel', e => { e.preventDefault(); power(); turn(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  k.addEventListener('keydown', e => {
+    const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }[e.key];
+    if (d) { power(); for (let i = 0; i < Math.abs(d); i++) turn(Math.sign(d)); e.preventDefault(); e.stopPropagation(); }
+  });
+  st.turn = turn;
+  knobs[enc] = st;
+}
+/* left: MASTER SELECT over PRESETS ALGORITHM, as on the FM-1 */
+const master = el('div', 'knob pot', N ? 30 : 48, N ? 60 : 40, '<i></i>'); el('div', 'lbl', N ? 60 : 78, N ? 129 : 109, 'MASTER');
+master.tabIndex = 0; master.setAttribute('role', 'slider'); master.setAttribute('aria-label', 'MASTER volume');
+master.setAttribute('aria-valuemin', '0'); master.setAttribute('aria-valuemax', '100');
+let masterV = 2800;
+function setMaster(v) {
+  masterV = Math.max(0, Math.min(4096, Math.round(v)));
+  master.firstChild.style.transform = `rotate(${-135 + 270 * masterV / 4096}deg)`;
+  master.setAttribute('aria-valuenow', String(Math.round(masterV * 100 / 4096)));
+  send({ type: 'master', value: masterV });
+  store.set(KEYPFX + 'master', String(masterV));
+}
+{ let lastY = null;
+  master.addEventListener('pointerdown', e => { power(); master.setPointerCapture(e.pointerId); lastY = e.clientY; e.preventDefault(); master.focus(); });
+  master.addEventListener('pointermove', e => { if (lastY === null) return; setMaster(masterV + (lastY - e.clientY) / scale * 24); lastY = e.clientY; });
+  master.addEventListener('pointerup', () => lastY = null);
+  master.addEventListener('wheel', e => { e.preventDefault(); setMaster(masterV + (e.deltaY < 0 ? 128 : -128)); }, { passive: false });
+  master.addEventListener('keydown', e => { const d = { ArrowUp: 128, ArrowRight: 128, ArrowDown: -128, ArrowLeft: -128 }[e.key]; if (d) { setMaster(masterV + d); e.preventDefault(); e.stopPropagation(); } }); }
+knob(EN.SELECT, N ? 30 : 168, N ? 190 : 40, 'SELECT');
+knob(EN.PRESET, N ? 430 : 48, N ? 60 : 150, 'PRESETS');
+knob(EN.ALGO, N ? 430 : 168, N ? 190 : 150, 'ALGORITHM');
+/* right: KNOB 1-4 in a row */
+for (let i = 0; i < 4; i++) knob(EN.K1 + i, N ? 40 + 126 * i : 652 + 80 * i, N ? 316 : 40, 'KNOB ' + (i + 1), !N);
+
+/* the buttons: two rows of six right of the screen, OCT- and OCT+ under the left knobs */
+const btnEls = [];
+let btnMask = 0;
+/* a press is held at least MIN_HOLD ms, so the firmware (which reads the panel once a frame, ~16 ms) always sees it,
+   however quick the tap */
+const MIN_HOLD = 40, btnAt = [], btnLater = [];
+function setBtn(i, on) {
+  const bit = 1 << i;
+  clearTimeout(btnLater[i]);
+  if (!on && (btnMask & bit) && performance.now() - btnAt[i] < MIN_HOLD) { btnLater[i] = setTimeout(() => setBtn(i, false), MIN_HOLD - (performance.now() - btnAt[i])); return; }
+  if (!!(btnMask & bit) === on) return;
+  if (on) btnAt[i] = performance.now();
+  btnMask = on ? btnMask | bit : btnMask & ~bit; btnEls[i].classList.toggle('down', on); send({ type: 'buttons', mask: btnMask >>> 0 });
+}
+function button(i, x, y, cls) {
+  const b = el('button', 'btn' + (cls ? ' ' + cls : ''), x, y, `<b>${BTN[i]}</b>`);
+  b.type = 'button'; b.setAttribute('aria-label', BTN_SAY[i]);
+  btnEls[i] = b;
+  b.addEventListener('pointerdown', e => { power(); b.setPointerCapture(e.pointerId); setBtn(i, true); e.preventDefault(); });
+  const up = () => setBtn(i, false);
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { power(); setBtn(i, true); e.preventDefault(); e.stopPropagation(); } });
+  b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { setBtn(i, false); e.preventDefault(); e.stopPropagation(); } });
+  b.addEventListener('blur', up);
+}
+if (N) {
+  [0, 1, 2, 3, 4, 5, 12, 6, 7, 8, 9, 10, 11, 13].forEach((b, i) => button(b, 14 + 71 * (i % 7), i < 7 ? 424 : 474, b === 10 ? 'long' : ''));
+} else {
+  for (let i = 0; i < 6; ++i) button(i, 648 + 56 * i, 180);         /* FX SEL ENV LFO EDIT GLO */
+  for (let i = 0; i < 6; ++i) button(6 + i, 648 + 56 * i, 232, i === 4 ? 'long' : '');     /* HOME SAVE ARP SEQ PLAY/STOP REC */
+  button(12, 52, 262, 'oct'); button(13, 170, 262, 'oct');
+}
+
+/* the keys: 27, F3-G5, the sharps in the row above */
+const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
+const keyEls = [];
+const kx0 = N ? 16 : 44, kw = N ? 61 : 57;
+const rowOf = i => N && (WHITE.indexOf(i) >= 0 ? WHITE.indexOf(i) : WHITE.indexOf(i - 1)) >= 8 ? 1 : 0;
+function keyX(i) { const m = N ? 8 : 16, w = WHITE.indexOf(i); if (w >= 0) return kx0 + (w % m) * kw; return Math.min(kx0 + (WHITE.indexOf(i - 1) % m) * kw + kw / 2 + 3, DW - 64); }
+const NOTE = ['F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B', 'C', 'C♯', 'D', 'D♯', 'E'];
+let keyMask = 0;
+const ptrKey = new Map();
+const keyAt = [], keyLater = [];
+function setKey(i, on) {
+  const bit = 1 << i;
+  clearTimeout(keyLater[i]);
+  if (!on && (keyMask & bit) && performance.now() - keyAt[i] < MIN_HOLD) { keyLater[i] = setTimeout(() => setKey(i, false), MIN_HOLD - (performance.now() - keyAt[i])); return; }
+  if (!!(keyMask & bit) === on) return;
+  if (on) keyAt[i] = performance.now();
+  keyMask = on ? keyMask | bit : keyMask & ~bit; keyEls[i].classList.toggle('down', on); if (!on) keyEls[i].style.removeProperty('--p'); send({ type: 'key', k: i, vel: on ? 100 : 0, press: 0 });
+}
+for (let i = 0; i < 27; ++i) {
+  const black = WHITE.indexOf(i) < 0;
+  const k = el('div', 'key ' + (black ? 'b' : 'w'), keyX(i), (N ? [536, 754][rowOf(i)] : 376) + (black ? 0 : N ? 84 : 86), '<i></i>');
+  const oct = 3 + Math.floor((i + 5) / 12);
+  k.setAttribute('aria-label', NOTE[i % 12] + oct);
+  keyEls[i] = k;
+  /* held: slide up to press harder, as leaning on the FM-1's key. The right button holds a key until it's clicked again */
+  k.addEventListener('contextmenu', e => e.preventDefault());
+  k.addEventListener('pointerdown', e => {
+    e.preventDefault(); power();
+    if (e.button === 2) { k.classList.toggle('held'); setKey(i, k.classList.contains('held')); return; }
+    if (k.classList.contains('held')) { k.classList.remove('held'); setKey(i, false); return; }
+    k.setPointerCapture(e.pointerId); setKey(i, true); ptrKey.set(e.pointerId, { i, y: e.clientY });
+  });
+  k.addEventListener('pointermove', e => {
+    const h = ptrKey.get(e.pointerId); if (!h || h.i !== i) return;
+    const p = Math.max(0, Math.min(1, ((h.y - e.clientY) / scale - 6) / 90));
+    k.style.setProperty('--p', p); send({ type: 'key', k: i, vel: 100, press: Math.round(p * 1000) });
+  });
+}
+{ const w = el('div', 'well', N ? 8 : 26, N ? 522 : 360); if (N) { w.style.width = '504px'; w.style.height = '444px'; } }
+dev.insertBefore(dev.querySelector('.well'), dev.firstChild);   /* the keys' well, under them */
+['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, e => { if (ptrKey.has(e.pointerId)) { setKey(ptrKey.get(e.pointerId).i, false); ptrKey.delete(e.pointerId); } }));
+/* what the keys are, printed on the black ones and under the white ones */
+['X-FM', 'RING', '−1 OCT', '−2 OCT', 'SWARM', 'FILTER', 'FREEZE', 'SPIN', 'SAG', 'MUTATE', 'PANIC'].forEach((t, b) => { const k = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25][b], e = document.createElement('span'); e.className = 'fn'; e.textContent = t; keyEls[k].appendChild(e); keyEls[k].setAttribute('aria-label', t + ' punch-in'); });
+WHITE.forEach((k, w) => el('div', 'cap2', keyX(k), (N ? [728, 946][w >> 3] : 574), w < 8 ? 'DRONE ' + (w + 1) : 'SCENE ' + (w - 7)));
+
+function fit() { const w = $('stage').clientWidth; scale = Math.min(1, w / DW); dev.style.transform = `scale(${scale})`; $('stage').style.height = (DH * scale) + 'px'; }
+window.addEventListener('resize', fit); fit();
+
+/* ---- the firmware, on the audio thread: fm1-base's emulator protocol (web/emu/worklet.js), kept small ---- */
+const ENGINE = `
+class Fm1Engine {
+  constructor(post) { this.ex = null; this.post = post; this.sentBlits = -1; this.sentWrites = -1; }
+  boot(m) {
+    let mem = null;
+    const t0 = Date.now();
+    const wasi = {
+      clock_time_get: (id, prec, out) => { new DataView(mem.buffer).setBigUint64(out, BigInt(Date.now() - t0) * 1000000n, true); return 0; },
+      fd_write: (fd, iov, n, out) => { new DataView(mem.buffer).setUint32(out, 0, true); return 0; },
+      proc_exit: () => {},
+    };
+    const stub = new Proxy(wasi, { get: (t, k) => (k in t ? t[k] : () => 0) });
+    const env = new Proxy({}, { get: () => () => 0 });
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { wasi_snapshot_preview1: stub, env });
+    const ex = inst.exports; mem = ex.memory; this.ex = ex; this.mem = mem;
+    if (ex._initialize) ex._initialize();
+    const max = ex.web_store_max();
+    for (const [obj, bytes] of Object.entries(m.store || {})) {
+      const b = new Uint8Array(bytes).subarray(0, max);
+      new Uint8Array(mem.buffer, ex.web_store(+obj), b.length).set(b);
+      ex.web_store_set_len(+obj, b.length);
+    }
+    this.sentWrites = ex.web_store_writes();
+    ex.web_master(m.master);
+    ex.web_buttons(0);
+    ex.web_boot();
+    ex.web_reader(1);                    /* the firmware's spoken text: the page's caption and its voice */
+  }
+  msg(m) {
+    const ex = this.ex; if (!ex) return;
+    switch (m.type) {
+      case 'buttons': ex.web_buttons(m.mask >>> 0); break;
+      case 'key': ex.web_key(m.k, m.vel, m.press); break;
+      case 'enc': ex.web_enc(m.role, m.n | 0); break;
+      case 'master': ex.web_master(m.value | 0); break;
+      case 'midi': ex.web_midi_in(0, ((m.st >> 4) | (m.st << 8) | (m.d1 << 16) | (m.d2 << 24)) >>> 0); break;
+      case 'dump': this.post({ type: 'dump', store: this.objects() }); break;
+    }
+  }
+  objects() {
+    const ex = this.ex, out = {};
+    for (let o = 0; o < ex.web_nobj(); o++) { const n = ex.web_store_len(o); if (n >= 0) out[o] = new Uint8Array(this.mem.buffer, ex.web_store(o), n).slice(); }
+    return out;
+  }
+  render(n, L, R) {
+    const ex = this.ex; ex.web_render(n);
+    L.set(new Float32Array(this.mem.buffer, ex.web_out_l(), n));
+    if (R) R.set(new Float32Array(this.mem.buffer, ex.web_out_r(), n));
+  }
+  publish() {
+    const ex = this.ex, msg = { type: 'frame', lit: ex.web_lit_buttons() >>> 0, litKeys: ex.web_lit_keys() >>> 0, dim: ex.web_dim_buttons() >>> 0, dimKeys: ex.web_dim_keys() >>> 0 };
+    const transfer = [];
+    const said = ex.web_said_len();
+    if (said) { msg.said = new Uint8Array(this.mem.buffer, ex.web_said_buf(), said).slice(); ex.web_said_clear(); transfer.push(msg.said.buffer); }
+    const blits = ex.web_blits();
+    if (blits !== this.sentBlits) { this.sentBlits = blits; msg.fb = new Uint16Array(this.mem.buffer, ex.web_fb(), 57600).slice(); transfer.push(msg.fb.buffer); }
+    const writes = ex.web_store_writes();
+    if (writes !== this.sentWrites) { this.sentWrites = writes; msg.store = this.objects(); }
+    this.post(msg, transfer);
+  }
+}`;
+const WORKLET = ENGINE + `
+class Fm1Node extends AudioWorkletProcessor {
+  constructor() { super(); this.e = new Fm1Engine((m, t) => this.port.postMessage(m, t || [])); this.last = 0; this.port.onmessage = ev => this.onMessage(ev.data); }
+  onMessage(m) {
+    if (m.type === 'boot') { try { this.e.boot(m); this.port.postMessage({ type: 'ready' }); } catch (err) { this.port.postMessage({ type: 'error', error: String(err && err.message || err) }); } return; }
+    this.e.msg(m);
+  }
+  process(inputs, outputs) {
+    if (!this.e.ex) return true;
+    const out = outputs[0];
+    this.e.render(out[0].length, out[0], out[1]);
+    if (currentTime - this.last >= 1 / 30) { this.last = currentTime; this.e.publish(); }
+    return true;
+  }
+}
+registerProcessor('buzzbox', Fm1Node);`;
+
+let ctx = null, post = null, booting = false;
+const queue = [];
+function send(m) { if (post) post(m); else if (m.type !== 'master') queue.push(m); }
+function msg(t, bad) { $('msg').textContent = t || ''; $('msg').classList.toggle('bad', !!bad); }
+function savedStore() {
+  const s = {};
+  for (let o = 0; o < 8; o++) { const v = store.get(KEYPFX + 'obj' + o); if (v) s[o] = b64(v); }
+  return s;
+}
+function onEngine(d) {
+  if (d.type === 'error') { msg('The firmware did not start: ' + d.error, true); return; }
+  if (d.type === 'ready') { offEl.remove(); while (queue.length) post(queue.shift()); post({ type: 'master', value: masterV }); return; }
+  if (d.type === 'dump') { dumpDone(d.store); return; }
+  if (d.type === 'frame') {
+    if (d.fb) blit(d.fb);
+    lights(d);
+    if (d.said) heard(d.said);
+    if (d.store) for (const [o, bytes] of Object.entries(d.store)) store.set(KEYPFX + 'obj' + o, toB64(bytes));
+  }
+}
+function blit(fb) {
+  const p = imgData.data;
+  for (let i = 0; i < 57600; ++i) {
+    const w = fb[i], v = ((w & 0xff) << 8) | (w >> 8);   /* the panel's byte order */
+    const r = v >> 11, g = (v >> 5) & 63, b = v & 31;
+    p[4 * i] = (r << 3) | (r >> 2); p[4 * i + 1] = (g << 2) | (g >> 4); p[4 * i + 2] = (b << 3) | (b >> 2); p[4 * i + 3] = 255;
+  }
+  sctx.putImageData(imgData, 0, 0);
+}
+function lights(d) {
+  for (let i = 0; i < 14; ++i) { btnEls[i].classList.toggle('lit', !!(d.lit >>> i & 1)); btnEls[i].classList.toggle('dim', !(d.lit >>> i & 1) && !!(d.dim >>> i & 1)); }
+  for (let i = 0; i < 27; ++i) { keyEls[i].classList.toggle('lit', !!(d.litKeys >>> i & 1)); keyEls[i].classList.toggle('dim', !(d.litKeys >>> i & 1) && !!(d.dimKeys >>> i & 1)); }
+}
+/* what the firmware says to a screen reader: SysEx F0 7D 53 52 10 flags text F7 (fm1-reader's SAY) */
+let speak = store.get(KEYPFX + 'speak') === '1';
+function heard(bytes) {
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] !== 0xF0) continue;
+    let j = i + 1; while (j < bytes.length && bytes[j] !== 0xF7) j++;
+    if (bytes[i + 1] === 0x7D && bytes[i + 2] === 0x53 && bytes[i + 3] === 0x52 && bytes[i + 4] === 0x10) {
+      const text = String.fromCharCode(...bytes.subarray(i + 6, j)), cut = bytes[i + 5] & 1;
+      $('saidText').textContent = text;
+      if (speak && window.speechSynthesis) { if (cut) speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text.toLowerCase())); }
+    }
+    i = j;
+  }
+}
+function bootMessage() {
+  const m = store.get(KEYPFX + 'master');
+  if (m !== null && +m >= 0 && +m <= 4096) { masterV = +m; master.firstChild.style.transform = `rotate(${-135 + 270 * masterV / 4096}deg)`; }
+  return { type: 'boot', wasm: b64(WASM_B64), store: savedStore(), master: masterV };
+}
+async function power() {
+  if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
+  if (booting) return; booting = true;
+  offEl.innerHTML = '<div><strong>Starting…</strong></div>';
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100, latencyHint: 'interactive' });
+    try {
+      try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }))); }
+      catch (e) { await ctx.audioWorklet.addModule('data:application/javascript;base64,' + btoa(WORKLET)); }
+      const node = new AudioWorkletNode(ctx, 'buzzbox', { numberOfInputs: 0, outputChannelCount: [2] });
+      node.port.onmessage = e => onEngine(e.data);
+      node.connect(ctx.destination);
+      node.port.postMessage(bootMessage());
+      post = m => node.port.postMessage(m);
+    } catch (err) {
+      /* no audio thread (some browsers, opened from disk): the firmware runs on the page */
+      const E = new Function(ENGINE + '; return Fm1Engine;')();
+      const eng = new E((m) => onEngine(m));
+      eng.boot(bootMessage());
+      const sp = ctx.createScriptProcessor(1024, 0, 2);
+      let since = 0;
+      sp.onaudioprocess = e => {
+        const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1);
+        for (let off = 0; off < L.length; off += 128) eng.render(128, L.subarray(off, off + 128), R.subarray(off, off + 128));
+        if ((since += L.length) >= 1470) { since = 0; eng.publish(); }
+      };
+      sp.connect(ctx.destination);
+      post = m => eng.msg(m);
+      onEngine({ type: 'ready' });
+    }
+    await ctx.resume();
+  } catch (e) {
+    msg('The browser would not start audio: ' + (e && e.message || e), true);
+    ctx = null; booting = false; offEl.innerHTML = '<div><strong>Turn on</strong>Click to try again</div>';
+  }
+}
+/* the template itself (web/emulator.html), opened before tools/make_emulator.py put the firmware in */
+if (WASM_B64.charAt(0) === '{') {
+  msg('This is the template of the emulator page, with no firmware inside. Open "Buzz Box Emulator.html" instead (tools/build_web.sh makes it).', true);
+  offEl.innerHTML = '<div><strong>No firmware</strong>Open Buzz Box Emulator.html</div>';
+} else {
+  offEl.addEventListener('click', power);
+}
+
+/* ---- the computer keyboard: A..' white keys from F3, the row above the sharps; Shift is SEL held ---- */
+const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyR: 5, KeyF: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11,
+  KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, BracketLeft: 17, Quote: 18 };
+const HOLDKEYS = { ShiftLeft: 1, ShiftRight: 1, KeyZ: 12, KeyX: 13, Space: 10, KeyM: 8, Escape: 6, Enter: 7 };
+const TURNKEYS = { ArrowLeft: [EN.SELECT, -1], ArrowRight: [EN.SELECT, 1], ArrowDown: [EN.PRESET, -1], ArrowUp: [EN.PRESET, 1],
+  Comma: [EN.ALGO, -1], Period: [EN.ALGO, 1], Digit1: [EN.K1, -1], Digit2: [EN.K1, 1], Digit3: [EN.K2, -1], Digit4: [EN.K2, 1],
+  Digit5: [EN.K3, -1], Digit6: [EN.K3, 1], Digit7: [EN.K4, -1], Digit8: [EN.K4, 1] };
+const onPanelControl = () => { const a = document.activeElement; return a && dev.contains(a) && a !== dev; };
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT') return;
+  const c = e.code;
+  if (onPanelControl() && (c === 'Space' || c === 'Enter' || c.startsWith('Arrow'))) return;   /* the focused control's */
+  if (c in KEYMAP) { if (!e.repeat) { power(); setKey(KEYMAP[c], true); } e.preventDefault(); return; }
+  if (c in TURNKEYS) { power(); knobs[TURNKEYS[c][0]].turn(TURNKEYS[c][1]); e.preventDefault(); return; }
+  if (c in HOLDKEYS) { if (!e.repeat) { power(); setBtn(HOLDKEYS[c], true); } e.preventDefault(); }
+});
+window.addEventListener('keyup', e => {
+  const c = e.code;
+  if (c in KEYMAP) { setKey(KEYMAP[c], false); return; }
+  if (c in HOLDKEYS) setBtn(HOLDKEYS[c], false);
+});
+window.addEventListener('blur', () => { for (let i = 0; i < 14; i++) setBtn(i, false); for (let i = 0; i < 27; i++) setKey(i, false); });
+{ const letter = {}; Object.entries(KEYMAP).forEach(([c, i]) => letter[i] = c === 'Semicolon' ? ';' : c === 'Quote' ? "'" : c === 'BracketLeft' ? '[' : c.slice(3));
+  keyEls.forEach((k, i) => { if (letter[i]) { const s = document.createElement('span'); s.className = 'cap'; s.textContent = letter[i]; s.setAttribute('aria-hidden', 'true'); k.appendChild(s); } }); }
+
+/* ---- MIDI in, as the FM-1's USB MIDI in ---- */
+$('midiBtn').addEventListener('click', async () => {
+  power();
+  if (!navigator.requestMIDIAccess) { msg('This browser has no Web MIDI (Chrome, Edge and Firefox do).', true); return; }
+  try {
+    const acc = await navigator.requestMIDIAccess();
+    const hook = () => { let n = 0; acc.inputs.forEach(inp => { n++; inp.onmidimessage = ev => { const [st, d1 = 0, d2 = 0] = ev.data; if (st >= 0xF0) return; send({ type: 'midi', st, d1, d2 }); }; }); msg(n ? `MIDI in: ${n} input${n > 1 ? 's' : ''} connected.` : 'No MIDI inputs found.'); };
+    hook(); acc.onstatechange = hook;
+  } catch (e) { msg('MIDI was not allowed: ' + e.message, true); }
+});
+/* ---- speech: the browser's own voice for what the firmware says ---- */
+function speakUI() { $('speakBtn').setAttribute('aria-pressed', speak ? 'true' : 'false'); $('speakBtn').textContent = speak ? 'Speaking the screen' : 'Speak the screen'; }
+$('speakBtn').addEventListener('click', () => { speak = !speak; store.set(KEYPFX + 'speak', speak ? '1' : '0'); if (!speak && window.speechSynthesis) speechSynthesis.cancel(); speakUI(); power(); });
+speakUI();
+/* ---- back up and restore: the firmware's saved objects (your scenes and settings), as the device keeps them ---- */
+let dumpDone = () => {};
+$('saveBtn').addEventListener('click', () => {
+  if (!post) { msg('Turn the FM-1 on first.'); return; }
+  dumpDone = objs => {
+    const parts = Object.entries(objs), head = new TextEncoder().encode('BUZZBAK1');
+    const size = 8 + 1 + parts.reduce((a, [, p]) => a + 5 + p.length, 0), out = new Uint8Array(size), dv = new DataView(out.buffer);
+    out.set(head, 0); out[8] = parts.length; let o = 9;
+    for (const [id, p] of parts) { out[o] = +id; dv.setUint32(o + 1, p.length, true); out.set(p, o + 5); o += 5 + p.length; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out])); a.download = 'Buzz Box backup.buzzbak'; a.click();
+    msg('Backed up: your eight scenes and the settings.');
+  };
+  send({ type: 'dump' });
+});
+$('loadBtn').addEventListener('click', () => $('loadFile').click());
+$('loadFile').addEventListener('change', async () => {
+  const f = $('loadFile').files[0]; if (!f) return;
+  const b = new Uint8Array(await f.arrayBuffer());
+  if (new TextDecoder().decode(b.subarray(0, 8)) !== 'BUZZBAK1') { msg('That is not a Buzz Box backup.', true); return; }
+  const dv = new DataView(b.buffer); let o = 9;
+  for (let i = 0; i < b[8]; i++) { const id = b[o], n = dv.getUint32(o + 1, true); store.set(KEYPFX + 'obj' + id, toB64(b.subarray(o + 5, o + 5 + n))); o += 5 + n; }
+  msg('Restored. Reloading…'); setTimeout(() => location.reload(), 400);
+});
+$('resetBtn').addEventListener('click', () => {
+  if ($('resetBtn').dataset.sure !== '1') { $('resetBtn').dataset.sure = '1'; $('resetBtn').textContent = 'Click again to reset'; setTimeout(() => { $('resetBtn').dataset.sure = ''; $('resetBtn').textContent = 'Factory reset'; }, 3000); return; }
+  for (let o = 0; o < 8; o++) store.del(KEYPFX + 'obj' + o);
+  msg('Your scenes and settings are cleared. Reloading…'); setTimeout(() => location.reload(), 400);
+});
+$('build').textContent = BUILD;
+sctx.fillStyle = '#050607'; sctx.fillRect(0, 0, 240, 240);
+</script>
+</body>
+</html>

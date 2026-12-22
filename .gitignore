@@ -1,0 +1,9 @@
+/build/
+app/build/
+app/web/
+firmware-usb.json
+node_modules/
+firmware.json
+
+# the announcement copy is kept privately (Project "FM !"), not in the public repository
+docs/announcement.md

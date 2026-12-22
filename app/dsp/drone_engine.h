@@ -1,0 +1,327 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Buzz Box: the drone engine's data structures and API. Freestanding C99, no malloc, no libm.
+ *
+ * WHO RUNS WHERE (fm1-base's contract, not an operating system's threads)
+ *
+ *   main loop    CPU0, thread level     panel, screen, flash. Writes drone_t.edit / .other / .master.
+ *   control      CPU0, TIMER5 (prio 4)  drone_control_tick() at 1 kHz: half the clusters each time, so every value
+ *                                       moves at 500 Hz. All exp2 / tan / LFO / slew work. Publishes one
+ *                                       drone_frame_t through drone_mailbox_t.
+ *   render       CPU0, ALNK0 (prio 3)   drone_render(): takes the newest frame, hands CPU1 its job, renders its own
+ *                                       share, waits, runs the master effects, fills the I2S half.
+ *   worker       CPU1, polled           drone_job(): oscillators only. Reads the frame, owns its clusters' osc_t.
+ *
+ * TIMER5 preempts the render, so the control step can publish while a block is being rendered: that is the race the
+ * mailbox closes. CPU1 never sees the mailbox. It gets a frame that CPU0 has already claimed, and which stays
+ * claimed until CPU0 has waited for the job.
+ *
+ * ONE WRITER FOR EVERY WORD
+ *   drone_t.edit, other, master     main loop, and control for MIDI. Aligned single stores; a scene (many words) goes
+ *                                   in under plat_lock.
+ *   drone_t.sm, drift, lfo          control only
+ *   mailbox.latest / .slot[free]    control only
+ *   mailbox.reading                 render only
+ *   osc_t[], bus[]                  whichever core renders that cluster pair in this block, and only then
+ *   fx                              render only
+ */
+#pragma once
+#include <stdint.h>
+
+/* ------------------------------------------------------------------- sizes --- */
+#define DRONE_CLUSTERS 8u
+#define DRONE_OSCS 6u                       /* oscillators in a cluster */
+#define DRONE_NOSC (DRONE_CLUSTERS * DRONE_OSCS)                                    /* 48 */
+#define DRONE_PAIRS (DRONE_CLUSTERS / 2u)   /* cross-FM runs 1>2, 3>4, 5>6, 7>8: a pair never leaves its core */
+#define DRONE_SCENES 8u
+#define DRONE_BLOCK 128u                    /* frames in a render block (2.9 ms); a power of two: ramps are shifts */
+#define DRONE_BLOCK_LOG2 7
+#define DRONE_SR 44117.647f                 /* the FM-1's real rate (24 MHz crystal, stock audio PLL) */
+#define DRONE_CTL_HZ 500.0f                 /* how often each cluster's targets are recomputed */
+#define DRONE_CPU1_PAIRS 3u                 /* pairs CPU1 renders; CPU0 has the rest and the effects */
+
+/* Wavetables: one cycle, 512 samples and a guard sample, int16, band-limited, one set per octave of pitch. */
+#define DRONE_TAB_LOG2 9
+#define DRONE_TAB (1u << DRONE_TAB_LOG2)
+#define DRONE_MIPS 8u                       /* mip m holds harmonics 1 .. 255 >> m */
+enum { WAVE_SINE, WAVE_TRI, WAVE_SAW, WAVE_SQUARE, WAVE_SUPER, WAVE_ORGAN, WAVE_VOCAL, DRONE_WAVES };
+#define WAVE_CLUSTER 0xFFu                  /* osc_param_t.wave: use the cluster's waves A and B */
+
+/* ----------------------------------------------------- core-shared primitives --- */
+/* DRONE_FENCE: a full barrier. pi32v2-llvm makes it `csync`, the instruction fm1-base's own CPU0/CPU1 mailbox uses.
+ * Loads and stores of an aligned word are single accesses, so the hand-off needs no read-modify-write. That matters:
+ * pi32v2-llvm lowers atomic RMW to __sync_* calls that mask interrupts and take the shared core lock. */
+#define DRONE_FENCE() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#if defined(__PI32V2__)
+#define DRONE_RAM_CODE __attribute__((section(".app_ram"), noinline))   /* fm1-base's PLAT_RAM_CODE section */
+#else
+#define DRONE_RAM_CODE __attribute__((noinline))
+#endif
+#define DRONE_LOAD(p) __atomic_load_n((p), __ATOMIC_RELAXED)
+#define DRONE_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)
+#define DRONE_LINE 32u                      /* cache line, bytes */
+
+/* ------------------------------------------------------------- spread tables --- */
+typedef enum {
+    SPREAD_SUPERSAW = 0,
+    SPREAD_SUB_STACK,
+    SPREAD_OVERTONES,
+    SPREAD_JI_MAJ9,
+    SPREAD_7LIMIT_MIN7,
+    SPREAD_PYTHAGOREAN,
+    SPREAD_UNDERTONES,
+    SPREAD_GAMELAN,
+    SPREAD_TABLE_COUNT
+} spread_table_id_t;
+extern const float kSpreadTables[SPREAD_TABLE_COUNT][DRONE_OSCS];   /* log2 octaves */
+
+/* --------------------------------------------------- tier 2: one oscillator --- */
+/* What the player sets (OSC ZOOM), and what a scene stores. */
+typedef struct {
+    int8_t offset_st;                       /* -24 .. +24 semitones, on top of the spread table */
+    int8_t fine_ct;                         /* -50 .. +50 cents */
+    uint8_t vol;                            /* 0 .. 127 */
+    int8_t pan;                             /* -64 .. +63, on top of the cluster's width */
+    uint8_t wave;                           /* WAVE_*, or WAVE_CLUSTER */
+    uint8_t rsv;
+} osc_param_t;
+
+/* What the audio side keeps from block to block. Never written by the control step. */
+typedef struct {
+    uint32_t phase;                         /* Q8.24 (see below) */
+    uint32_t inc;                           /* Q8.24 a sample, as last ramped to */
+    int32_t gl, gr;                         /* gains, Q15.16, as last ramped to */
+    uint8_t wave_a, wave_b, mip, rsv;       /* the tables it plays now; a change is crossfaded over one block */
+} osc_t;
+
+/* PHASE FORMAT. Q8.24: 8 integer bits, 24 fractional, 256.0 = one cycle, so a uint32_t wraps exactly once a cycle.
+ * A 512-sample table needs 9 index bits, so the index is the phase times two: phase >> 23, with 23 bits of fraction,
+ * of which the interpolator uses the top 15. Increment for f Hz: f / DRONE_SR * 2^32. */
+#define DRONE_PHASE_IDX(p) ((p) >> (32 - DRONE_TAB_LOG2))
+#define DRONE_PHASE_FRAC15(p) ((int32_t)(((p) >> (32 - DRONE_TAB_LOG2 - 15)) & 0x7FFFu))
+
+/* ------------------------------------------------------ tier 1: one cluster --- */
+typedef struct {
+    int16_t root_ct;                        /* the root, cents from C4: -4800 .. +3600 */
+    uint8_t table;                          /* spread_table_id_t */
+    uint8_t spread;                         /* 0 unison .. 127 the whole table */
+    uint8_t wave_a, wave_b;
+    uint8_t morph;                          /* 0 A .. 127 B */
+    uint8_t vol;
+    uint8_t width;                          /* stereo width of the six */
+    uint8_t xfm;                            /* cross-FM depth INTO this cluster (clusters 2, 4, 6, 8) */
+    uint8_t on;                             /* latched: the drone holds */
+    uint8_t rsv;
+    osc_param_t osc[DRONE_OSCS];
+} cluster_t;                                /* 48 bytes */
+
+#define DRONE_ROOT_MIN (-4800)
+#define DRONE_ROOT_MAX 3600
+static inline int32_t clamp_ct(int32_t ct) { return ct < DRONE_ROOT_MIN ? DRONE_ROOT_MIN : ct > DRONE_ROOT_MAX ? DRONE_ROOT_MAX : ct; }
+
+/* The master section's settings, every one 0 .. 127 */
+typedef struct {
+    uint8_t cutoff, reso, fold, vowel, space, tension, drift, motion;
+} master_t;
+
+/* ----------------------------------------------------------------- a scene --- */
+/* Plain bytes, no pointers, no floats: stored in flash as it is. Eight fit one fm1-base store object (3,840 B). */
+#define DRONE_SCENE_VERSION 1u
+typedef struct {
+    uint8_t version, rsv[3];
+    char name[12];                          /* zero-padded */
+    master_t master;
+    cluster_t cluster[DRONE_CLUSTERS];
+} drone_scene_t;                            /* 408 bytes */
+
+/* ----------------------------------------- the hand-off: control to render --- */
+/* One oscillator's targets: all the audio side needs, already converted. */
+typedef struct {
+    uint32_t inc;                           /* Q8.24 a sample */
+    int16_t gl, gr;                         /* Q15 */
+    uint8_t wave_a, wave_b, mip, rsv;
+} osc_target_t;                             /* 12 bytes */
+
+typedef struct {
+    int16_t morph;                          /* Q15 */
+    int16_t pm;                             /* Q15 cross-FM depth from the pair's other cluster */
+} cluster_target_t;
+
+typedef struct {
+    float g, k, a1, a2, a3;                 /* the low-pass, solved (Zavalishin's trapezoidal SVF) */
+    float f1_a1, f1_a2, f1_a3, f1_k;        /* the vowel's two band-passes */
+    float f2_a1, f2_a2, f2_a3, f2_k;
+    float vowel_mix, fold, space, feedback, level;
+    float ring_mix;
+    uint32_t ring_inc;                      /* Q8.24 */
+    uint32_t freeze;
+} master_target_t;
+
+/* A whole control step. Written once, published, then never touched while it is latest or being read. */
+typedef struct {
+    _Alignas(DRONE_LINE) osc_target_t osc[DRONE_NOSC];
+    cluster_target_t cluster[DRONE_CLUSTERS];
+    master_target_t master;
+    uint32_t seq;                           /* the control step's number */
+} drone_frame_t;
+
+/* A lock-free mailbox of three frames: one writer, one reader, the newest frame wins, nobody waits.
+ *
+ *   writer   picks the slot that is neither `latest` nor `reading`, fills it, fence, latest = slot, fence.
+ *   reader   reading = latest, fence, and looks again: if `latest` moved meanwhile, the writer may not have seen the
+ *            claim, so claim the new one. Going round again takes a whole new control step (2 ms) inside those few
+ *            instructions, so once is the practical limit.
+ *
+ * Safe because the claim and the publish are each a store, a full fence, then a load of the other side's word: at
+ * least one side sees the other. Works for a writer that preempts the reader (what fm1-base does) and equally for a
+ * writer and a reader on different cores. tests/handoff_test.c runs it across two real threads. */
+typedef struct {
+    drone_frame_t slot[3];
+    _Alignas(DRONE_LINE) uint32_t latest;    /* control's */
+    uint32_t writing;                                        /* control's own: the slot being filled */
+    _Alignas(DRONE_LINE) uint32_t reading;   /* the render's, on a line of its own */
+} drone_mailbox_t;
+
+static inline void drone_mailbox_init(drone_mailbox_t *m)
+{
+    m->latest = 0;
+    m->reading = 0;
+    m->writing = 1;
+    DRONE_FENCE();
+}
+
+/* control: a free frame to fill. Stale contents: write every field. */
+static inline drone_frame_t *drone_mailbox_begin(drone_mailbox_t *m)
+{
+    uint32_t latest = DRONE_LOAD(&m->latest), reading = DRONE_LOAD(&m->reading), s = 0;
+    while (s == latest || s == reading)
+        s++;                                /* two are taken at most, so this ends at 2 or before */
+    m->writing = s;
+    return &m->slot[s];
+}
+
+/* control: what begin gave is complete */
+static inline void drone_mailbox_publish(drone_mailbox_t *m)
+{
+    DRONE_FENCE();                          /* the frame, before the word that offers it */
+    DRONE_STORE(&m->latest, m->writing);
+    DRONE_FENCE();                          /* the offer, before the next begin reads the claim */
+}
+
+/* render: the newest complete frame, its own until the next claim */
+static inline const drone_frame_t *drone_mailbox_claim(drone_mailbox_t *m)
+{
+    uint32_t want = DRONE_LOAD(&m->latest), now;
+    for (;;) {
+        DRONE_STORE(&m->reading, want);
+        DRONE_FENCE();                      /* the claim, before looking again */
+        now = DRONE_LOAD(&m->latest);
+        if (now == want)
+            return &m->slot[want];
+        want = now;
+    }
+}
+
+/* ----------------------------------------------------------- the engine's memory --- */
+#define DRONE_DELAY 16384u                  /* samples a side, a power of two */
+#define DRONE_DELAY_TIME 13230u             /* the echo: 300 ms */
+
+typedef struct {                            /* the big buffers: fm1-base's pool (PLAT_POOL) */
+    int16_t tab[DRONE_WAVES][DRONE_MIPS][DRONE_TAB + 1u];
+    float dl[DRONE_DELAY], dr[DRONE_DELAY];
+} drone_mem_t;
+
+/* A share of the block: what one core renders into. A cache line apart, so the cores never share one. */
+typedef struct {
+    _Alignas(DRONE_LINE) int32_t l[DRONE_BLOCK];
+    int32_t r[DRONE_BLOCK];                 /* the mix, Q20 */
+    int32_t bus[DRONE_BLOCK];               /* a pair's modulator, then its phase offsets */
+} drone_share_t;
+
+typedef struct {
+    float lp1[2], lp2[2], fa1[2], fa2[2], fb1[2], fb2[2];
+    float dc_x[2], dc_y[2], damp[2], env, gain, freeze;
+    uint32_t wr, ring;
+} drone_fx_t;
+
+#define DRONE_SCOPE 256u                    /* 46 ms */
+
+/* the punch-ins, by black key, left to right */
+enum { PUNCH_XFM, PUNCH_RING, PUNCH_SUB1, PUNCH_SUB2, PUNCH_SWARM, PUNCH_FILTER, PUNCH_FREEZE, PUNCH_SPIN, PUNCH_SAG,
+       PUNCH_MUTATE, PUNCH_PANIC, DRONE_PUNCHES };
+enum { MIDI_TRANSPOSE, MIDI_POLY_LATCH, MIDI_GATED, MIDI_MODES };
+enum { TOUCH_VOLUME, TOUCH_FOLD, TOUCH_XFM, TOUCH_DESTS };
+
+typedef struct {                            /* the control step's own */
+    float oct[DRONE_NOSC], gl[DRONE_NOSC], gr[DRONE_NOSC];
+    float drift[DRONE_NOSC], drift_to[DRONE_NOSC];
+    uint8_t mip[DRONE_NOSC];
+    float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS];
+    uint32_t lfo[DRONE_CLUSTERS], spin;
+    float master[8], punch[DRONE_PUNCHES], blend, bend_oct;
+    uint32_t rng, half, seq;
+    drone_frame_t *out;                     /* the frame being filled */
+} drone_ctl_t;
+
+typedef struct {
+    /* ---- the player's settings (main loop; MIDI from the control step) ---- */
+    cluster_t edit[DRONE_CLUSTERS];         /* what plays */
+    master_t master;
+    cluster_t other[DRONE_CLUSTERS];        /* what `blend` leans towards (two scene keys held, CC 8) */
+    master_t other_master;
+    uint8_t blend;                          /* 0 edit .. 127 other */
+    uint8_t touch[DRONE_CLUSTERS];          /* touchplates: 0 up, 1 .. 127 how hard */
+    uint8_t punch[DRONE_PUNCHES];           /* punch-ins: 0 off, 1 .. 127 */
+    uint8_t touch_dest, midi_mode;
+    int8_t octave, tune_ct;
+    int8_t midi_st;                         /* MIDI transpose, semitones */
+    uint8_t midi_held, midi_next, midi_swarm, midi_press;
+    uint8_t shed;                           /* oscillators given up in each cluster, 0 .. 3 (overload) */
+    float morph_k, release_k;               /* one-pole coefficients at DRONE_CTL_HZ */
+    volatile uint32_t morph_steps;          /* control steps left of a scene morph; 0 = knobs answer at once */
+
+    drone_ctl_t ctl;
+    drone_mailbox_t mail;
+
+    /* ---- the render's ---- */
+    const drone_frame_t *frame;             /* claimed for this block */
+    _Alignas(DRONE_LINE) osc_t osc[DRONE_NOSC];
+    int32_t morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS];                  /* Q15.16, as last ramped to */
+    drone_share_t share[2];                 /* [0] CPU0's, [1] CPU1's */
+    drone_fx_t fx;
+    int8_t scope[DRONE_SCOPE];              /* the left side, one sample in 8, going round: for the screen */
+    uint32_t scope_at;
+    drone_mem_t *mem;
+} drone_t;
+
+/* ------------------------------------------------------------------- API --- */
+void drone_init(drone_t *d, drone_mem_t *mem);              /* boot: builds the wavetables (about 1 M steps) */
+
+/* control, 1 kHz */
+void drone_control_tick(drone_t *d);
+void drone_midi(drone_t *d, uint32_t status, uint32_t d1, uint32_t d2);     /* the control step's context too */
+
+/* render: begin, then the shares (on one core or two), then finish */
+void drone_block_begin(drone_t *d);
+void drone_render_pairs(drone_t *d, uint32_t first, uint32_t last, drone_share_t *out);   /* RAM code; either core */
+void drone_block_finish(drone_t *d, int32_t *lr, float gain);               /* n = DRONE_BLOCK stereo frames, Q23 */
+
+/* main loop */
+void drone_scene_factory(uint32_t i, drone_scene_t *s);
+int drone_scene_valid(const drone_scene_t *s);
+void drone_scene_capture(const drone_t *d, drone_scene_t *s);   /* the name is kept */
+void drone_scene_recall(drone_t *d, const drone_scene_t *s, float seconds);   /* under plat_lock */
+void drone_scene_blend(drone_t *d, const drone_scene_t *b);                   /* 50/50 with b; under plat_lock */
+void drone_set_release(drone_t *d, float seconds);
+void drone_mutate(drone_t *d);              /* one random oscillator to a consonant interval */
+const char *drone_wave_name(uint32_t w);
+const char *drone_spread_name(uint32_t t);
+
+/* ------------------------------------------------------------ layout checks --- */
+_Static_assert(sizeof(osc_param_t) == 6, "osc_param_t");
+_Static_assert(sizeof(cluster_t) == 48, "cluster_t: stored in flash");
+_Static_assert(sizeof(drone_scene_t) == 408, "drone_scene_t: stored in flash");
+_Static_assert(sizeof(drone_scene_t) * DRONE_SCENES <= 3840, "the scenes: one fm1-base store object");
+_Static_assert(sizeof(osc_target_t) == 12, "osc_target_t");
+_Static_assert(sizeof(drone_frame_t) % DRONE_LINE == 0, "drone_frame_t: whole cache lines");
+_Static_assert((1u << DRONE_BLOCK_LOG2) == DRONE_BLOCK, "DRONE_BLOCK_LOG2");
+_Static_assert(DRONE_CPU1_PAIRS < DRONE_PAIRS, "CPU0 keeps a pair");

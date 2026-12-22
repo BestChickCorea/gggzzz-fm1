@@ -1,0 +1,742 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Buzz Box: the control step, the oscillator kernel and the master effects. See drone_engine.h for who runs where. */
+#include "drone_engine.h"
+#include "fastmath.h"
+
+const float kSpreadTables[SPREAD_TABLE_COUNT][DRONE_OSCS] = {
+    {0.00000f, -0.01625f, 0.01658f, -0.03942f, 0.04008f, 0.09167f},     /* asymmetric super-saw */
+    {-1.00000f, -2.00000f, 0.00000f, 0.00500f, 0.58496f, 1.00000f},     /* sub and octave organ stack */
+    {0.00000f, 1.00000f, 1.58496f, 2.00000f, 2.32193f, 2.58496f},       /* harmonics 1 .. 6 */
+    {0.00000f, -1.00000f, 0.32193f, 0.58496f, 0.90689f, 1.16993f},      /* 5-limit maj9 */
+    {0.00000f, -0.41504f, 0.26303f, 0.58496f, 0.80735f, 1.00000f},      /* 7-limit min7 */
+    {0.00000f, -0.58496f, 0.58496f, 0.16993f, 0.75489f, 0.33985f},      /* Pythagorean fifths */
+    {0.00000f, -1.00000f, -1.58496f, -2.00000f, -1.32193f, -0.80735f},  /* undertones */
+    {0.00000f, 0.50000f, 0.79248f, 1.16096f, 1.44270f, 1.65150f},       /* gamelan */
+};
+const char *drone_spread_name(uint32_t t)
+{
+    static const char *const N[SPREAD_TABLE_COUNT] = {"SUPERSAW", "SUB STACK", "OVERTONES", "JUST MAJ9", "7-LIMIT MIN7",
+                                                      "PYTHAGOREAN", "UNDERTONES", "GAMELAN"};
+    return N[t % SPREAD_TABLE_COUNT];
+}
+const char *drone_wave_name(uint32_t w)
+{
+    static const char *const N[DRONE_WAVES] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "SUPER", "ORGAN", "VOCAL"};
+    return w < DRONE_WAVES ? N[w] : "CLUSTER";
+}
+
+#define U7 (1.0f / 127.0f)
+#define INC_C4 25469927.0f              /* 261.6256 Hz / DRONE_SR * 2^32 */
+
+/* ------------------------------------------------------------- wavetables --- */
+/* harmonic h of wave w: its level, and its phase in table steps */
+static float partial(uint32_t w, uint32_t h, uint32_t *ph)
+{
+    float f = (float)h, a = 0.0f, x;
+    *ph = 0;
+    switch (w) {
+    case WAVE_SINE: return h == 1u ? 1.0f : 0.0f;
+    case WAVE_TRI: *ph = h & 2u ? DRONE_TAB / 2u : 0u; return h & 1u ? 1.0f / (f * f) : 0.0f;
+    case WAVE_SAW: return 1.0f / f;
+    case WAVE_SQUARE: return h & 1u ? 1.0f / f : 0.0f;
+    case WAVE_SUPER: *ph = (h * h * 97u + h * 31u) & (DRONE_TAB - 1u); return (1.0f + 0.5f * (float)(h % 3u)) / f;
+    case WAVE_ORGAN:
+        return h == 1u ? 1.0f : h == 2u ? 0.8f : h == 3u ? 0.6f : h == 4u ? 0.45f : h == 6u ? 0.3f : h == 8u ? 0.35f
+             : h == 10u ? 0.12f : h == 12u ? 0.12f : h == 16u ? 0.15f : 0.0f;
+    default:                                /* VOCAL: a glottal slope with formants at harmonics 5, 9 and 20 */
+        x = (f - 5.0f) * 0.55f;
+        a = 1.0f / (1.0f + x * x);
+        x = (f - 9.0f) * 0.5f;
+        a += 0.7f / (1.0f + x * x);
+        x = (f - 20.0f) * 0.3f;
+        a += 0.35f / (1.0f + x * x);
+        return (0.25f + a) / fm_sqrtf(f);
+    }
+}
+
+static void build_tables(drone_mem_t *m)
+{
+    float *sine = m->dr, *acc = m->dr + DRONE_TAB, *snap = m->dl;       /* (the echo's memory, before there is any) */
+    uint32_t w, h, i, k, ph;
+    for (i = 0; i < DRONE_TAB; i++)
+        sine[i] = fm_sin_turns((float)i / (float)DRONE_TAB);
+    for (w = 0; w < DRONE_WAVES; w++) {
+        float peak = 1e-6f, pow = 0.0f, scale;
+        for (i = 0; i < DRONE_TAB; i++)
+            acc[i] = 0.0f;
+        for (h = 1, k = DRONE_MIPS; h <= 255u; h++) {
+            float a = partial(w, h, &ph);
+            if (a != 0.0f)
+                for (i = 0; i < DRONE_TAB; i++)
+                    acc[i] += a * sine[(h * i + ph) & (DRONE_TAB - 1u)];
+            if (((h + 1u) & h) == 0u) {     /* 1, 3, 7 .. 255: a mip is complete, the smallest first */
+                float *o = snap + (--k) * DRONE_TAB;
+                for (i = 0; i < DRONE_TAB; i++) {
+                    o[i] = acc[i];
+                    peak = fm_maxf(peak, fm_fabsf(acc[i]));
+                }
+            }
+        }
+        for (i = 0; i < DRONE_TAB; i++)
+            pow += snap[i] * snap[i];
+        scale = fm_minf(0.40f / fm_sqrtf(pow / (float)DRONE_TAB), 0.98f / peak) * 32767.0f;     /* equal loudness */
+        for (k = 0; k < DRONE_MIPS; k++) {
+            int16_t *t = m->tab[w][k];
+            for (i = 0; i < DRONE_TAB; i++)
+                t[i] = (int16_t)(snap[k * DRONE_TAB + i] * scale);
+            t[DRONE_TAB] = t[0];
+        }
+    }
+    for (i = 0; i < DRONE_DELAY; i++)
+        m->dl[i] = m->dr[i] = 0.0f;
+}
+
+/* ------------------------------------------------------------ control step --- */
+static float rnd(drone_ctl_t *c)            /* -1 .. 1 */
+{
+    c->rng ^= c->rng << 13;
+    c->rng ^= c->rng >> 17;
+    c->rng ^= c->rng << 5;
+    return (float)(int32_t)c->rng * (1.0f / 2147483648.0f);
+}
+static float tau_k(float seconds) { return 1.0f - fm_expf(-1.0f / (fm_maxf(seconds, 0.001f) * DRONE_CTL_HZ)); }
+void drone_set_release(drone_t *d, float seconds) { d->release_k = tau_k(seconds * 0.33f); }
+
+/* where each of the six sits across the stereo width, and how each scatters in a swarm */
+static const float PLACE[DRONE_OSCS] = {0.0f, -0.6f, 0.6f, -1.0f, 1.0f, 0.25f};
+static const float SCATTER[DRONE_OSCS] = {0.05f, -0.31f, 0.27f, -0.62f, 0.55f, 0.83f};
+
+/* one oscillator's pitch (octaves from C4), level and place, as its cluster's settings have them: no movement yet */
+static void osc_aim(const cluster_t *c, uint32_t i, float spread, float *oct, float *vol, float *pan)
+{
+    const osc_param_t *o = &c->osc[i];
+    *oct = (float)c->root_ct * (1.0f / 1200.0f) + kSpreadTables[c->table % SPREAD_TABLE_COUNT][i] * (float)c->spread * U7 * spread
+         + (float)o->offset_st * (1.0f / 12.0f) + (float)o->fine_ct * (1.0f / 1200.0f);
+    *vol = (float)c->vol * (float)o->vol * (U7 * U7 * 0.40f);
+    *pan = (float)o->pan * (1.0f / 64.0f) + PLACE[i] * (float)c->width * U7;
+}
+
+static void control_cluster(drone_t *d, uint32_t n)
+{
+    drone_ctl_t *c = &d->ctl;
+    const cluster_t *a = &d->edit[n], *b = &d->other[n], *w;
+    const float x = c->blend, k = d->morph_steps ? d->morph_k : 0.10f, motion = c->master[7];
+    const float spread = c->master[5] * (127.0f / 64.0f), swarm = c->punch[PUNCH_SWARM];
+    float lfo, lfo2, amp, gate, sw, m, pm, bend = c->bend_oct;
+    uint32_t i;
+
+    /* the cluster's slow LFO: each at its own rate (0.03 .. 0.12 Hz), so they never line up */
+    c->lfo[n] += (uint32_t)(8589934.6f * (0.03f + 0.0127f * (float)n));
+    lfo = fm_sin_turns((float)(c->lfo[n] >> 8) * (1.0f / 16777216.0f));
+    lfo2 = fm_sin_turns((float)((c->lfo[n] * 3u + 0x40000000u) >> 8) * (1.0f / 16777216.0f));
+
+    /* the gate (the latch, or a held MIDI note) and the touchplate's swell with its vactrol lag */
+    if (d->midi_mode == MIDI_GATED && n >= DRONE_CLUSTERS / 2u)
+        gate = d->midi_held ? 1.0f : 0.0f;
+    else {
+        gate = a->on ? 1.0f - x : 0.0f;
+        gate += b->on ? x : 0.0f;
+    }
+    if (d->punch[PUNCH_PANIC])
+        gate = 0.0f;
+    c->gate[n] += (gate - c->gate[n]) * (gate > c->gate[n] ? 0.012f : 0.006f);
+    if (c->gate[n] < 0.0005f && gate == 0.0f)
+        c->gate[n] = 0.0f;
+    sw = (float)d->touch[n] * U7;
+    if (a->on)
+        sw = fm_maxf(sw, (float)d->midi_press * U7);
+    c->swell[n] += (sw - c->swell[n]) * (sw > c->swell[n] ? 0.05f : d->release_k);
+    if (c->swell[n] < 0.0005f && sw == 0.0f)
+        c->swell[n] = 0.0f;
+    sw = c->swell[n];
+    amp = c->gate[n] + sw * (1.0f - c->gate[n]);            /* an unlatched cluster sounds while it is held */
+    if (d->touch_dest == TOUCH_VOLUME)
+        amp += 0.7f * sw * c->gate[n];
+
+    /* wave morph and cross-FM */
+    m = (float)a->morph + ((float)b->morph - (float)a->morph) * x;
+    c->morph[n] += (m * U7 - c->morph[n]) * k;
+    m = fm_clampf(c->morph[n] + 0.5f * motion * lfo2, 0.0f, 1.0f);
+    pm = ((float)a->xfm + ((float)b->xfm - (float)a->xfm) * x) * U7;
+    c->pm[n] += (pm * pm - c->pm[n]) * k;
+    pm = c->pm[n] + 0.6f * c->punch[PUNCH_XFM] + (d->touch_dest == TOUCH_XFM ? 0.6f * sw : 0.0f);
+    c->out->cluster[n].morph = (int16_t)(m * 32767.0f);
+    c->out->cluster[n].pm = (int16_t)(fm_minf(pm, 1.0f) * 32767.0f);
+
+    w = x > 0.5f ? b : a;                                   /* waves can't be half one and half another: the nearer's */
+    for (i = 0; i < DRONE_OSCS; i++) {
+        const uint32_t s = n * DRONE_OSCS + i;
+        osc_target_t *t = &c->out->osc[s];
+        float oct, vol, pan, l, r, f;
+        uint32_t mip;
+        osc_aim(a, i, spread, &oct, &vol, &pan);
+        if (x > 0.0f) {
+            float o2, v2, p2;
+            osc_aim(b, i, spread, &o2, &v2, &p2);
+            oct += (o2 - oct) * x;
+            vol += (v2 - vol) * x;
+            pan += (p2 - pan) * x;
+        }
+        pan = fm_clampf(pan + 0.7f * motion * lfo * (i & 1u ? 1.0f : -1.0f)
+                        + c->punch[PUNCH_SPIN] * fm_sin_turns((float)((c->spin + i * 0x2AAAAAAAu) >> 8) * (1.0f / 16777216.0f)),
+                        -1.0f, 1.0f);
+        if (i >= DRONE_OSCS - d->shed)
+            vol = 0.0f;
+        l = vol * (0.7071f - 0.5f * pan - 0.2071f * pan * pan);         /* equal power, within 0.4 dB */
+        r = vol * (0.7071f + 0.5f * pan - 0.2071f * pan * pan);
+        c->oct[s] += (oct - c->oct[s]) * k;
+        c->gl[s] += (l - c->gl[s]) * k;
+        c->gr[s] += (r - c->gr[s]) * k;
+
+        /* thermal drift: a new place to wander to now and then (0.02 .. 0.3 Hz), reached slowly */
+        if (((c->rng >> 7) & 1023u) == s)
+            c->drift_to[s] = rnd(c);
+        else
+            (void)rnd(c);
+        c->drift[s] += (c->drift_to[s] - c->drift[s]) * 0.0015f;
+
+        oct = c->oct[s] + bend + c->drift[s] * c->master[6] * (15.0f / 1200.0f) + swarm * 0.09f * SCATTER[i]
+            + motion * 0.004f * lfo * PLACE[i];
+        f = INC_C4 * fm_exp2f(fm_clampf(oct, -7.0f, 5.0f));
+        t->inc = (uint32_t)f;                               /* 5 octaves over C4 is 8.4 kHz: under 2^30 */
+        /* the fullest table with no harmonic past half the sample rate; it goes back up only with 6 % to spare */
+        for (mip = 0; mip < DRONE_MIPS - 1u && (float)(255u >> mip) * f > (mip < c->mip[s] ? 2.02e9f : 2.147e9f); mip++)
+            ;
+        c->mip[s] = (uint8_t)mip;
+        t->mip = (uint8_t)mip;
+        if (w->osc[i].wave < DRONE_WAVES)
+            t->wave_a = t->wave_b = w->osc[i].wave;
+        else {
+            t->wave_a = (uint8_t)(w->wave_a % DRONE_WAVES);
+            t->wave_b = (uint8_t)(w->wave_b % DRONE_WAVES);
+        }
+        t->rsv = 0;
+        t->gl = (int16_t)(fm_minf(c->gl[s] * amp, 0.99f) * 32767.0f);
+        t->gr = (int16_t)(fm_minf(c->gr[s] * amp, 0.99f) * 32767.0f);
+    }
+}
+
+static void bandpass(float hz, float q, float *k, float *a1, float *a2, float *a3)
+{
+    const float g = fm_tanf(FM_PI * hz * (1.0f / DRONE_SR));
+    *k = 1.0f / q;
+    *a1 = 1.0f / (1.0f + g * (g + *k));
+    *a2 = g * *a1;
+    *a3 = g * *a2;
+}
+
+static void control_master(drone_t *d)
+{
+    /* U O A E I: the first two formants, octaves from 100 Hz */
+    static const float F1[6] = {1.585f, 2.511f, 2.868f, 2.406f, 1.433f, 1.433f};
+    static const float F2[6] = {3.121f, 3.070f, 3.446f, 4.202f, 4.517f, 4.517f};
+    static const float RATE[DRONE_PUNCHES] = {0.05f, 0.03f, 0.03f, 0.03f, 0.008f, 0.02f, 1.0f, 0.02f, 0.004f, 1.0f, 1.0f};
+    drone_ctl_t *c = &d->ctl;
+    master_target_t *t = &c->out->master;
+    const uint8_t *a = &d->master.cutoff, *b = &d->other_master.cutoff;
+    const float k = d->morph_steps ? d->morph_k : 0.05f;
+    float v, p, x, sw = 0.0f;
+    uint32_t i;
+
+    c->blend += ((float)d->blend * U7 - c->blend) * 0.02f;
+    if (c->blend < 0.001f && !d->blend)
+        c->blend = 0.0f;
+    for (i = 0; i < 8u; i++) {
+        v = (float)a[i] + ((float)b[i] - (float)a[i]) * c->blend;
+        c->master[i] += (v * U7 - c->master[i]) * k;
+    }
+    for (i = 0; i < DRONE_PUNCHES; i++) {
+        v = (float)d->punch[i] * U7;
+        if (i == PUNCH_SWARM)
+            v = fm_maxf(v, (float)d->midi_swarm * U7);
+        c->punch[i] += (v - c->punch[i]) * RATE[i];
+        if (c->punch[i] < 0.0005f && v == 0.0f)
+            c->punch[i] = 0.0f;
+    }
+    if (d->touch_dest == TOUCH_FOLD)
+        for (i = 0; i < DRONE_CLUSTERS; i++)
+            sw = fm_maxf(sw, c->swell[i]);
+    /* everything that moves the pitch of all 48 at once */
+    v = (float)(d->octave * 12 + (d->midi_mode == MIDI_POLY_LATCH ? 0 : d->midi_st)) * (1.0f / 12.0f)
+      + (float)d->tune_ct * (1.0f / 1200.0f);
+    c->bend_oct += (v - (d->punch[PUNCH_SUB2] ? 2.0f : d->punch[PUNCH_SUB1] ? 1.0f : 0.0f) - 0.6f * c->punch[PUNCH_SAG]
+                    - c->bend_oct) * 0.03f;
+    c->spin += 8589934u * 2u;                               /* 1 Hz */
+
+    p = c->punch[PUNCH_FILTER];
+    v = c->master[0] - 0.45f * c->punch[PUNCH_SAG];
+    x = 5.3f + 8.95f * fm_clampf(v, 0.0f, 1.0f);            /* 39 Hz .. 19.5 kHz, in octaves from 1 Hz */
+    x += (8.0f + 4.0f * p - x) * fm_minf(p * 1.5f, 1.0f);   /* the swell takes the cutoff over: 256 Hz up to 4 kHz */
+    t->g = fm_tanf(FM_PI * fm_minf(fm_exp2f(x) * (1.0f / DRONE_SR), 0.45f));
+    v = c->master[1];
+    t->k = fm_maxf(2.0f - 1.93f * v - 1.96f * p, 0.035f);
+    t->a1 = 1.0f / (1.0f + t->g * (t->g + t->k));
+    t->a2 = t->g * t->a1;
+    t->a3 = t->g * t->a2;
+
+    v = c->master[3];
+    x = v * 3.999f;
+    i = (uint32_t)x;
+    x -= (float)i;
+    bandpass(100.0f * fm_exp2f(F1[i] + (F1[i + 1u] - F1[i]) * x), 7.0f, &t->f1_k, &t->f1_a1, &t->f1_a2, &t->f1_a3);
+    bandpass(100.0f * fm_exp2f(F2[i] + (F2[i + 1u] - F2[i]) * x), 9.0f, &t->f2_k, &t->f2_a1, &t->f2_a2, &t->f2_a3);
+    t->vowel_mix = fm_minf(v * 5.0f, 0.85f);
+    v = fm_minf(c->master[2] + 0.7f * sw, 1.0f);
+    t->fold = v * v * 9.0f;
+    t->space = c->master[4] * 0.55f;
+    t->feedback = 0.25f + 0.55f * c->master[4];
+    t->freeze = d->punch[PUNCH_FREEZE] != 0;
+    t->ring_mix = c->punch[PUNCH_RING];
+    t->ring_inc = (uint32_t)(INC_C4 * 1.4142f * fm_exp2f(c->bend_oct));
+    t->level = 0.62f - 0.25f * c->punch[PUNCH_SAG];
+}
+
+void drone_control_tick(drone_t *d)
+{
+    drone_ctl_t *c = &d->ctl;
+    uint32_t n = c->half * (DRONE_CLUSTERS / 2u), end = n + DRONE_CLUSTERS / 2u;
+    if (!c->half)
+        c->out = drone_mailbox_begin(&d->mail);             /* a frame spans two ticks; the reader can't take it yet */
+    for (; n < end; n++)
+        control_cluster(d, n);
+    if (c->half) {
+        control_master(d);
+        c->out->seq = ++c->seq;
+        drone_mailbox_publish(&d->mail);
+        if (d->morph_steps)
+            d->morph_steps--;
+    }
+    c->half ^= 1u;
+}
+
+/* -------------------------------------------------------- the oscillator kernel --- */
+enum { MOD_NONE, MOD_BUS, MOD_PM };         /* plain; also summed into the bus (a modulator); phase-modulated by it */
+
+/* One oscillator over one block: two tables, linear interpolation, their morph, two gains, all ramped. Always inlined
+ * with constant `mod` and `blend`, so each use is its own tight loop. Integer only: s is Q15, the mix Q20. */
+static inline __attribute__((always_inline)) void osc_run(uint32_t ph, uint32_t inc, int32_t dinc, const int16_t *ta,
+    const int16_t *tb, int32_t m, int32_t dm, int32_t gl, int32_t dl, int32_t gr, int32_t dr, int32_t *l, int32_t *r,
+    int32_t *bus, const int mod, const int blend)
+{
+    uint32_t i;
+    for (i = 0; i < DRONE_BLOCK; i++) {
+        const uint32_t p = mod == MOD_PM ? ph + (uint32_t)bus[i] : ph, x = DRONE_PHASE_IDX(p);
+        const int32_t f = DRONE_PHASE_FRAC15(p);
+        int32_t s = ta[x];
+        s += ((ta[x + 1u] - s) * f) >> 15;
+        if (blend) {
+            int32_t b = tb[x];
+            b += ((tb[x + 1u] - b) * f) >> 15;
+            s += ((b - s) >> 1) * (m >> 16) >> 14;          /* (b - s is 17 bits: halved first, so 32 are enough) */
+            m += dm;
+        }
+        if (mod == MOD_BUS)
+            bus[i] += s;
+        l[i] += (s * (gl >> 16)) >> 10;
+        r[i] += (s * (gr >> 16)) >> 10;
+        gl += dl;
+        gr += dr;
+        ph += inc;
+        inc += (uint32_t)dinc;
+    }
+}
+
+/* Clusters first*2 .. last*2-1 into out: on CPU0 or CPU1, from RAM, no calls. Each pair: its modulator cluster, then
+ * the cluster it modulates. */
+DRONE_RAM_CODE void drone_render_pairs(drone_t *d, uint32_t first, uint32_t last, drone_share_t *out)
+{
+    const drone_frame_t *f = d->frame;
+    const drone_mem_t *mem = d->mem;
+    int32_t *l = out->l, *r = out->r, *bus = out->bus;
+    uint32_t i, n, q, swaps = 0;
+    for (i = 0; i < DRONE_BLOCK; i++)
+        l[i] = r[i] = 0;
+    for (n = first * 2u; n < last * 2u; n++) {
+        const int32_t mt = (int32_t)f->cluster[n].morph << 16, m0 = d->morph[n], dm = (mt - m0) >> DRONE_BLOCK_LOG2;
+        int mod = MOD_NONE;
+        if (!(n & 1u)) {
+            swaps = 2;                                      /* table changes a pair: the rest wait for the next block */
+            if (f->cluster[n + 1u].pm | d->pm[n + 1u]) {
+                mod = MOD_BUS;
+                for (i = 0; i < DRONE_BLOCK; i++)
+                    bus[i] = 0;
+            }
+        } else if (f->cluster[n].pm | d->pm[n]) {           /* the bus becomes phase offsets: +-3/4 cycle at full depth */
+            int32_t k = d->pm[n], dk = (((int32_t)f->cluster[n].pm << 16) - k) >> DRONE_BLOCK_LOG2;
+            for (i = 0; i < DRONE_BLOCK; i++) {
+                bus[i] = (int32_t)((uint32_t)((bus[i] >> 3) * (k >> 16)) << 2);
+                k += dk;
+            }
+            mod = MOD_PM;
+        }
+        d->pm[n] = (int32_t)f->cluster[n].pm << 16;
+        d->morph[n] = mt;
+        for (q = 0; q < DRONE_OSCS; q++) {
+            osc_t *o = &d->osc[n * DRONE_OSCS + q];
+            const osc_target_t *t = &f->osc[n * DRONE_OSCS + q];
+            const int32_t lt = (int32_t)t->gl << 16, rt = (int32_t)t->gr << 16, dinc = (int32_t)(t->inc - o->inc) >> DRONE_BLOCK_LOG2;
+            const int silent = !(lt | rt | o->gl | o->gr);
+            const int change = (t->wave_a != o->wave_a) | (t->wave_b != o->wave_b) | (t->mip != o->mip);
+            uint32_t pass = 0, passes = 1;
+            int32_t gl = o->gl, gr = o->gr, le = lt, re = rt;
+            if (change && (silent && mod != MOD_BUS)) {
+                o->wave_a = t->wave_a, o->wave_b = t->wave_b, o->mip = t->mip;
+            } else if (change && swaps) {                   /* crossfade: the old tables out, the new ones in */
+                swaps--;
+                passes = 2;
+                le = re = 0;
+            }
+            if (silent && mod != MOD_BUS)
+                passes = 0;
+            for (; pass < passes; pass++) {
+                /* (a corrupt index from a misread stays inside the tables) */
+                const int16_t *ta = mem->tab[o->wave_a < DRONE_WAVES ? o->wave_a : 0][o->mip & (DRONE_MIPS - 1u)];
+                const int16_t *tb = mem->tab[o->wave_b < DRONE_WAVES ? o->wave_b : 0][o->mip & (DRONE_MIPS - 1u)];
+                const int32_t dl = (le - gl) >> DRONE_BLOCK_LOG2, dr = (re - gr) >> DRONE_BLOCK_LOG2;
+                const int blend = ta != tb && (m0 | mt);
+#define RUN(mod_, blend_) osc_run(o->phase, o->inc, dinc, ta, tb, m0, dm, gl, dl, gr, dr, l, r, bus, mod_, blend_)
+                if (mod == MOD_PM) {
+                    if (blend) RUN(MOD_PM, 1); else RUN(MOD_PM, 0);
+                } else if (mod == MOD_BUS && pass == 0) {
+                    if (blend) RUN(MOD_BUS, 1); else RUN(MOD_BUS, 0);
+                } else {
+                    if (blend) RUN(MOD_NONE, 1); else RUN(MOD_NONE, 0);
+                }
+#undef RUN
+                if (passes == 2u) {                         /* the second pass: from silence to the target */
+                    o->wave_a = t->wave_a, o->wave_b = t->wave_b, o->mip = t->mip;
+                    gl = gr = 0;
+                    le = lt, re = rt;
+                }
+            }
+            /* n steps of inc, and the ramp's 0 + 1 + .. + n-1 */
+            o->phase += o->inc * DRONE_BLOCK + (uint32_t)dinc * (DRONE_BLOCK * (DRONE_BLOCK - 1u) / 2u);
+            o->inc = t->inc;
+            o->gl = lt;
+            o->gr = rt;
+        }
+    }
+}
+
+void drone_block_begin(drone_t *d) { d->frame = drone_mailbox_claim(&d->mail); }
+
+/* ----------------------------------------------------------- master effects --- */
+static inline __attribute__((always_inline)) float fold1(float x)   /* a triangle fold: x itself up to +-1 */
+{
+    x = x * 0.25f + 0.25f;
+    x -= fm_floorf(x);
+    return x < 0.5f ? 4.0f * x - 1.0f : 3.0f - 4.0f * x;
+}
+/* one trapezoidal SVF step: ic1, ic2 its state, v1 the band-pass and v2 the low-pass */
+#define SVF(in, s1, s2, a1, a2, a3, v1, v2) do { \
+        const float v3_ = (in) - (s2); \
+        v1 = (a1) * (s1) + (a2) * v3_; \
+        v2 = (s2) + (a2) * (s1) + (a3) * v3_; \
+        (s1) = 2.0f * v1 - (s1); \
+        (s2) = 2.0f * v2 - (s2); \
+    } while (0)
+
+DRONE_RAM_CODE static void fx_side(drone_fx_t *x, const master_target_t *t, const drone_share_t *a, const drone_share_t *b,
+                                   const int16_t *sine, float *o, uint32_t side)
+{
+    const int32_t *p = side ? a->r : a->l, *q = side ? b->r : b->l;
+    float s1 = x->lp1[side], s2 = x->lp2[side], u1 = x->fa1[side], u2 = x->fa2[side], w1 = x->fb1[side], w2 = x->fb2[side];
+    const float drive = 1.0f + t->fold, make = 1.0f / (1.0f + 0.12f * t->fold), wet = fm_minf(t->fold * 2.0f, 1.0f);
+    const float bias = 0.12f * wet, vm = t->vowel_mix, vd = 1.0f - 0.75f * vm;
+    uint32_t i, ring = x->ring;
+    for (i = 0; i < DRONE_BLOCK; i++) {
+        float y = (float)(p[i] + q[i]) * (1.0f / 1048576.0f), v1, v2, z;
+        if (t->ring_mix > 0.0f) {
+            y += y * (1.6f * (float)sine[ring >> 23] * (1.0f / 13000.0f) - 1.0f) * t->ring_mix;
+            ring += t->ring_inc;
+        }
+        if (wet > 0.0f) {                                   /* fold, then a soft top; the bias makes it lopsided */
+            z = fold1(y * drive * 0.8f + bias);
+            z = z * (1.5f - 0.5f * z * z) * make;
+            y += (z - y) * wet;
+        }
+        SVF(y, s1, s2, t->a1, t->a2, t->a3, v1, v2);
+        y = v2;
+        if (vm > 0.0f) {
+            float b1, b2;
+            SVF(y, u1, u2, t->f1_a1, t->f1_a2, t->f1_a3, b1, v2);
+            SVF(y, w1, w2, t->f2_a1, t->f2_a2, t->f2_a3, b2, v2);
+            y = y * vd + (b1 * t->f1_k * 2.2f + b2 * t->f2_k * 1.6f) * vm;
+        }
+        o[i] = y;
+    }
+    x->lp1[side] = fm_flush(s1), x->lp2[side] = fm_flush(s2);
+    x->fa1[side] = fm_flush(u1), x->fa2[side] = fm_flush(u2);
+    x->fb1[side] = fm_flush(w1), x->fb2[side] = fm_flush(w2);
+    if (side)
+        x->ring = ring;
+}
+
+DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr, int32_t *lr, float gain)
+{
+    drone_fx_t *x = &d->fx;
+    const master_target_t *t = &d->frame->master;
+    float *dl = d->mem->dl, *dr = d->mem->dr;
+    float env = x->env, g = x->gain, fz = x->freeze, d0 = x->damp[0], d1 = x->damp[1];
+    const float fzt = t->freeze ? 1.0f : 0.0f;
+    uint32_t i, w = x->wr;
+    for (i = 0; i < DRONE_BLOCK; i++) {
+        const uint32_t rd = (w - DRONE_DELAY_TIME) & (DRONE_DELAY - 1u);
+        float a = dl[rd], b = dr[rd], l = inl[i], r = inr[i], pk, sc;
+        fz += (fzt - fz) * 0.004f;                          /* frozen: nothing in, all of it round again */
+        d0 += (a - d0) * 0.45f;
+        d1 += (b - d1) * 0.45f;
+        dl[w] = fm_flush((l + r) * 0.5f * (1.0f - fz) + (d1 * t->feedback) * (1.0f - fz) + a * fz);     /* ping, */
+        dr[w] = fm_flush((d0 * (0.35f + 0.65f * t->feedback)) * (1.0f - fz) + b * fz);                  /* pong */
+        w = (w + 1u) & (DRONE_DELAY - 1u);
+        sc = t->space + (0.9f - t->space) * fz;
+        l += a * sc;
+        r += b * sc;
+        l *= t->level;
+        r *= t->level;
+        pk = l - x->dc_x[0] + 0.9993f * x->dc_y[0];         /* DC out (the fold's bias): 5 Hz */
+        x->dc_x[0] = l, x->dc_y[0] = l = pk;
+        pk = r - x->dc_x[1] + 0.9993f * x->dc_y[1];
+        x->dc_x[1] = r, x->dc_y[1] = r = pk;
+        pk = fm_maxf(fm_fabsf(l), fm_fabsf(r));             /* the limiter: at once down, 60 ms back */
+        env = pk > env ? pk : env + (pk - env) * 0.0004f;
+        if (env > 0.89f) {
+            sc = 0.89f / env;
+            l *= sc;
+            r *= sc;
+        }
+        g += (gain - g) * 0.004f;                           /* MASTER glides */
+        lr[2u * i] = (int32_t)(fm_clampf(l, -0.9999f, 0.9999f) * g * 8388607.0f);
+        lr[2u * i + 1u] = (int32_t)(fm_clampf(r, -0.9999f, 0.9999f) * g * 8388607.0f);
+        if (!(i & 7u)) {
+            d->scope[d->scope_at] = (int8_t)(fm_clampf(l, -1.0f, 1.0f) * 127.0f);
+            d->scope_at = (d->scope_at + 1u) & (DRONE_SCOPE - 1u);
+        }
+    }
+    x->env = env, x->gain = g, x->freeze = fz, x->wr = w, x->damp[0] = fm_flush(d0), x->damp[1] = fm_flush(d1);
+    x->dc_y[0] = fm_flush(x->dc_y[0]), x->dc_y[1] = fm_flush(x->dc_y[1]);
+}
+
+/* calls into RAM code from the flash go through a pointer the compiler can't see through (plat.h PLAT_FAR) */
+#if defined(__PI32V2__)
+static inline __attribute__((always_inline)) void *far_ptr(void *f) { void *volatile h = f; return h; }
+#define FAR(fn) ((__typeof__(&(fn)))far_ptr((void *)&(fn)))
+#else
+#define FAR(fn) (fn)
+#endif
+
+void drone_block_finish(drone_t *d, int32_t *lr, float gain)
+{
+    static float l[DRONE_BLOCK], r[DRONE_BLOCK];
+    const master_target_t *t = &d->frame->master;
+    const int16_t *sine = d->mem->tab[WAVE_SINE][DRONE_MIPS - 1u];
+    FAR(fx_side)(&d->fx, t, &d->share[0], &d->share[1], sine, l, 0);
+    FAR(fx_side)(&d->fx, t, &d->share[0], &d->share[1], sine, r, 1);
+    FAR(fx_out)(d, l, r, lr, gain);
+}
+
+/* ------------------------------------------------------------------- MIDI --- */
+void drone_midi(drone_t *d, uint32_t st, uint32_t d1, uint32_t d2)
+{
+    uint32_t i, kind = st & 0xF0u;
+    if (kind == 0x90u && d2) {
+        if (d->midi_held < 127u)
+            d->midi_held++;
+        if (d->midi_mode == MIDI_POLY_LATCH) {              /* each note takes the next cluster, and stays */
+            cluster_t *c = &d->edit[d->midi_next % DRONE_CLUSTERS];
+            c->root_ct = (int16_t)clamp_ct(((int32_t)d1 - 60) * 100);
+            c->on = 1;
+            d->midi_next = (uint8_t)((d->midi_next + 1u) % DRONE_CLUSTERS);
+        } else {
+            d->midi_st = (int8_t)((int32_t)d1 - 60);
+        }
+    } else if (kind == 0x80u || kind == 0x90u) {
+        if (d->midi_held)
+            d->midi_held--;
+    } else if (kind == 0xD0u) {
+        d->midi_press = (uint8_t)d1;
+    } else if (kind == 0xB0u) {
+        switch (d1) {
+        case 1: d->midi_swarm = (uint8_t)d2; break;
+        case 8: d->blend = (uint8_t)d2; break;
+        case 70:
+            for (i = 0; i < DRONE_CLUSTERS; i++)
+                d->edit[i].morph = (uint8_t)d2;
+            break;
+        case 71: d->master.reso = (uint8_t)d2; break;
+        case 74: d->master.cutoff = (uint8_t)d2; break;
+        case 91: d->master.space = (uint8_t)d2; break;
+        case 120:
+        case 123:
+            for (i = 0; i < DRONE_CLUSTERS; i++)
+                d->edit[i].on = d->other[i].on = 0;
+            d->midi_held = d->midi_next = d->midi_press = d->midi_swarm = 0;
+            break;
+        default: break;
+        }
+    }
+}
+
+/* ----------------------------------------------------------------- scenes --- */
+static void copy(void *to, const void *from, uint32_t n)
+{
+    uint8_t *a = to;
+    const uint8_t *b = from;
+    while (n--)
+        *a++ = *b++;
+}
+
+/* name, master {cutoff reso fold vowel space tension drift motion}, then a cluster a row:
+ * root (semitones from C4), table, spread, wave A, wave B, morph, volume, width, cross-FM, latched */
+typedef struct {
+    char name[12];
+    uint8_t m[8];
+    int8_t c[DRONE_CLUSTERS][10];
+} factory_t;
+static const factory_t FACTORY[DRONE_SCENES] = {
+    {"SUNRISE", {84, 20, 0, 0, 60, 64, 50, 40},
+     {{-24, 1, 100, 0, 1, 40, 104, 40, 0, 1}, {-12, 0, 70, 2, 5, 60, 88, 100, 0, 1}, {-5, 0, 60, 2, 5, 70, 74, 110, 0, 1},
+      {0, 3, 127, 0, 5, 50, 66, 120, 0, 1}, {4, 0, 50, 5, 6, 30, 58, 120, 0, 0}, {7, 0, 50, 5, 6, 40, 58, 120, 0, 0},
+      {12, 2, 127, 0, 1, 20, 40, 127, 0, 0}, {14, 0, 60, 0, 6, 64, 44, 127, 0, 0}}},
+    {"BUZZ HIVE", {92, 40, 58, 0, 34, 64, 80, 30},
+     {{-24, 0, 110, 2, 3, 30, 104, 90, 0, 1}, {-24, 0, 127, 2, 4, 80, 90, 110, 44, 1}, {-17, 0, 110, 3, 2, 50, 76, 110, 0, 1},
+      {-12, 0, 127, 4, 2, 40, 76, 127, 58, 1}, {-5, 5, 90, 2, 3, 20, 56, 110, 0, 0}, {0, 0, 127, 4, 6, 60, 56, 127, 70, 0},
+      {7, 0, 127, 3, 4, 50, 46, 127, 0, 0}, {12, 0, 127, 2, 6, 80, 42, 127, 84, 0}}},
+    {"CATHEDRAL", {100, 10, 0, 0, 96, 64, 24, 24},
+     {{-36, 1, 127, 5, 5, 0, 108, 20, 0, 1}, {-12, 2, 127, 5, 0, 30, 84, 70, 0, 1}, {-5, 2, 127, 5, 0, 40, 72, 90, 0, 1},
+      {0, 2, 127, 5, 0, 60, 64, 110, 0, 1}, {4, 1, 127, 5, 6, 30, 54, 110, 0, 0}, {7, 1, 127, 5, 6, 30, 54, 110, 0, 0},
+      {11, 0, 40, 0, 5, 40, 48, 127, 0, 0}, {14, 0, 40, 0, 5, 40, 44, 127, 0, 0}}},
+    {"GAMELAN FOG", {96, 24, 0, 0, 84, 64, 36, 70},
+     {{-24, 7, 127, 0, 1, 40, 96, 60, 0, 1}, {-12, 7, 127, 0, 0, 0, 84, 100, 30, 1}, {-5, 7, 127, 0, 1, 60, 70, 110, 0, 1},
+      {0, 7, 100, 0, 0, 0, 62, 120, 50, 1}, {2, 7, 90, 1, 5, 40, 52, 120, 0, 0}, {7, 7, 127, 0, 0, 0, 52, 120, 64, 0},
+      {9, 7, 80, 0, 1, 60, 46, 127, 0, 0}, {12, 7, 127, 0, 0, 0, 40, 127, 80, 0}}},
+    {"SUB TEMPLE", {58, 34, 20, 0, 40, 64, 40, 20},
+     {{-36, 1, 127, 1, 2, 50, 118, 10, 0, 1}, {-24, 6, 127, 1, 3, 40, 100, 50, 24, 1}, {-24, 0, 80, 2, 3, 40, 88, 90, 0, 1},
+      {-17, 6, 100, 1, 2, 60, 72, 90, 0, 0}, {-12, 1, 127, 0, 3, 40, 72, 70, 0, 0}, {-12, 0, 90, 2, 4, 50, 66, 120, 40, 0},
+      {-5, 0, 90, 2, 1, 40, 54, 120, 0, 0}, {0, 0, 90, 4, 2, 40, 48, 127, 0, 0}}},
+    {"VOWEL CHOIR", {106, 16, 0, 64, 70, 64, 64, 50},
+     {{-24, 0, 70, 6, 2, 30, 96, 60, 0, 1}, {-12, 0, 90, 6, 2, 50, 92, 110, 0, 1}, {-5, 0, 90, 6, 2, 50, 82, 110, 0, 1},
+      {0, 0, 90, 6, 4, 60, 76, 120, 0, 1}, {3, 0, 90, 6, 4, 60, 66, 120, 0, 1}, {7, 0, 90, 6, 4, 60, 64, 120, 0, 0},
+      {10, 0, 90, 6, 0, 30, 54, 127, 0, 0}, {14, 0, 90, 6, 0, 30, 50, 127, 0, 0}}},
+    {"RUST BELT", {74, 60, 84, 30, 30, 70, 90, 60},
+     {{-36, 0, 127, 3, 2, 60, 110, 60, 0, 1}, {-24, 5, 127, 3, 4, 50, 92, 100, 72, 1}, {-23, 0, 127, 2, 3, 40, 78, 120, 0, 1},
+      {-12, 7, 60, 3, 2, 60, 66, 120, 90, 0}, {-6, 7, 60, 2, 4, 50, 58, 120, 0, 0}, {-1, 0, 127, 4, 3, 40, 54, 127, 96, 0},
+      {6, 7, 40, 3, 6, 50, 46, 127, 0, 0}, {11, 0, 127, 2, 4, 60, 40, 127, 100, 0}}},
+    {"UNDERTOW", {70, 30, 0, 0, 76, 64, 70, 90},
+     {{-12, 6, 127, 0, 2, 30, 104, 60, 0, 1}, {-5, 6, 127, 1, 5, 40, 90, 100, 0, 1}, {0, 6, 127, 0, 5, 60, 78, 110, 0, 1},
+      {3, 6, 127, 1, 2, 30, 70, 120, 20, 1}, {7, 4, 127, 0, 6, 40, 58, 120, 0, 0}, {10, 4, 127, 1, 5, 40, 54, 120, 30, 0},
+      {12, 6, 127, 0, 1, 60, 50, 127, 0, 0}, {15, 6, 127, 0, 5, 60, 46, 127, 40, 0}}},
+};
+
+void drone_scene_factory(uint32_t i, drone_scene_t *s)
+{
+    const factory_t *f = &FACTORY[i % DRONE_SCENES];
+    uint32_t n, q;
+    s->version = DRONE_SCENE_VERSION;
+    s->rsv[0] = s->rsv[1] = s->rsv[2] = 0;
+    copy(s->name, f->name, sizeof s->name);
+    copy(&s->master, f->m, sizeof s->master);
+    for (n = 0; n < DRONE_CLUSTERS; n++) {
+        const int8_t *c = f->c[n];
+        cluster_t *t = &s->cluster[n];
+        t->root_ct = (int16_t)(c[0] * 100);
+        t->table = (uint8_t)c[1], t->spread = (uint8_t)c[2];
+        t->wave_a = (uint8_t)c[3], t->wave_b = (uint8_t)c[4], t->morph = (uint8_t)c[5];
+        t->vol = (uint8_t)c[6], t->width = (uint8_t)c[7], t->xfm = (uint8_t)c[8], t->on = (uint8_t)c[9];
+        t->rsv = 0;
+        for (q = 0; q < DRONE_OSCS; q++) {
+            osc_param_t *o = &t->osc[q];
+            o->offset_st = o->fine_ct = o->pan = 0;
+            o->vol = 100;
+            o->wave = WAVE_CLUSTER;
+            o->rsv = 0;
+        }
+    }
+}
+
+int drone_scene_valid(const drone_scene_t *s)
+{
+    const uint8_t *m = &s->master.cutoff;
+    uint32_t i, q;
+    if (s->version != DRONE_SCENE_VERSION || s->name[sizeof s->name - 1u])
+        return 0;
+    for (i = 0; i < 8u; i++)
+        if (m[i] > 127u)
+            return 0;
+    for (i = 0; i < DRONE_CLUSTERS; i++) {
+        const cluster_t *c = &s->cluster[i];
+        if (c->root_ct < DRONE_ROOT_MIN || c->root_ct > DRONE_ROOT_MAX || c->table >= SPREAD_TABLE_COUNT || c->spread > 127u
+            || c->wave_a >= DRONE_WAVES || c->wave_b >= DRONE_WAVES || c->morph > 127u || c->vol > 127u || c->width > 127u
+            || c->xfm > 127u || c->on > 1u)
+            return 0;
+        for (q = 0; q < DRONE_OSCS; q++) {
+            const osc_param_t *o = &c->osc[q];
+            if (o->offset_st < -24 || o->offset_st > 24 || o->fine_ct < -50 || o->fine_ct > 50 || o->vol > 127u
+                || o->pan < -64 || o->pan > 63 || (o->wave >= DRONE_WAVES && o->wave != WAVE_CLUSTER))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+void drone_scene_capture(const drone_t *d, drone_scene_t *s)
+{
+    s->version = DRONE_SCENE_VERSION;
+    copy(&s->master, &d->master, sizeof s->master);
+    copy(s->cluster, d->edit, sizeof s->cluster);
+}
+
+void drone_scene_recall(drone_t *d, const drone_scene_t *s, float seconds)
+{
+    copy(d->edit, s->cluster, sizeof d->edit);
+    copy(&d->master, &s->master, sizeof d->master);
+    d->blend = 0;
+    d->morph_k = tau_k(seconds * 0.25f);                    /* `seconds` is four time constants: 98 % there */
+    d->morph_steps = (uint32_t)(seconds * DRONE_CTL_HZ) + 1u;
+}
+
+void drone_scene_blend(drone_t *d, const drone_scene_t *b)
+{
+    copy(d->other, b->cluster, sizeof d->other);
+    copy(&d->other_master, &b->master, sizeof d->other_master);
+    d->blend = 64;
+}
+
+void drone_mutate(drone_t *d)
+{
+    static const int8_t TO[8] = {-12, -5, 0, 0, 3, 4, 7, 12};
+    static uint32_t r = 0x1234567u;
+    r = r * 1664525u + 1013904223u + d->ctl.seq;
+    d->edit[(r >> 13) % DRONE_CLUSTERS].osc[1u + (r >> 21) % (DRONE_OSCS - 1u)].offset_st = TO[(r >> 27) & 7u];
+}
+
+void drone_init(drone_t *d, drone_mem_t *mem)
+{
+    drone_scene_t s;
+    uint8_t *p = (uint8_t *)d;
+    uint32_t i;
+    for (i = 0; i < sizeof *d; i++)
+        p[i] = 0;
+    d->mem = mem;
+    build_tables(mem);
+    drone_mailbox_init(&d->mail);
+    d->ctl.rng = 0x2545F491u;
+    drone_scene_factory(0, &s);
+    drone_scene_recall(d, &s, 0.0f);
+    copy(d->other, d->edit, sizeof d->other);
+    copy(&d->other_master, &d->master, sizeof d->other_master);
+    for (i = 0; i < DRONE_CLUSTERS; i++) {
+        d->edit[i].on = d->other[i].on = 0;                 /* it starts silent */
+        d->ctl.lfo[i] = i * 0x1D000000u;
+    }
+    for (i = 0; i < DRONE_NOSC; i++) {
+        float v, pan;
+        osc_aim(&d->edit[i / DRONE_OSCS], i % DRONE_OSCS, 1.0f, &d->ctl.oct[i], &v, &pan);
+        d->osc[i].phase = i * 0x9E3779B9u;                  /* scattered: 48 oscillators never start in step */
+        d->ctl.drift[i] = d->ctl.drift_to[i] = rnd(&d->ctl);
+    }
+    d->master.cutoff = s.master.cutoff;
+    drone_set_release(d, 0.8f);
+    for (i = 0; i < 4u; i++)
+        drone_control_tick(d);                              /* two whole frames: the first claim finds one */
+}

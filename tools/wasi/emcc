@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""A stand-in for Emscripten's emcc, for fm1-base's browser emulator build (base/tools/build.py app --web) on a
+machine without Emscripten. fm1-base links the emulator as a standalone WebAssembly module whose only system
+imports are WASI's (-sSTANDALONE_WASM; web/emu/worklet.js stubs them). clang with a WASI C library builds the same
+kind of module, so this passes the build's flags on to it:
+
+    PATH="$PWD/tools/wasi:$PATH" python3 base/tools/build.py app --web
+
+Needs clang with the wasm32 target, wasm-ld, a WASI sysroot and compiler-rt's wasm32 builtins:
+  Debian/Ubuntu: apt install clang lld wasi-libc libclang-rt-dev-wasm32 (versioned: libclang-rt-18-dev-wasm32)
+  macOS (Homebrew): brew install llvm lld wasi-libc wasi-runtimes   (then WASI_SYSROOT=$(brew --prefix wasi-libc)/share/wasi-sysroot)
+Settings: WASI_CC (default: clang), WASI_SYSROOT (default: /usr, Debian's multiarch layout)."""
+import os
+import subprocess
+import sys
+
+cc = os.environ.get("WASI_CC", "clang")
+sysroot = os.environ.get("WASI_SYSROOT", "/usr")
+out = [cc, "--target=wasm32-wasi", f"--sysroot={sysroot}"]
+linking = "-c" not in sys.argv[1:]
+for a in sys.argv[1:]:
+    if a in ("-sSTANDALONE_WASM", "-sFILESYSTEM=0"):
+        continue                                    # what a WASI build is anyway
+    if a == "--no-entry":
+        out.append("-mexec-model=reactor")          # no main: _initialize, which the worklet calls
+        continue
+    if a.startswith("-sSTACK_SIZE="):
+        out.append("-Wl,-z,stack-size=" + a.split("=", 1)[1])
+        continue
+    if a.startswith("-sINITIAL_MEMORY="):
+        out.append("-Wl,--initial-memory=" + a.split("=", 1)[1])
+        continue
+    if len(a) > 2 and a.startswith("-s") and a[2].isupper():   # Emscripten's -sSETTING=...
+        sys.stderr.write(f"wasi-emcc: {a} has no WASI equivalent here (ignored)\n")
+        continue
+    out.append(a)
+if linking:
+    # emcc exports what the C marks visibility("default") (the web_* functions) and the memory
+    out += ["-Wl,--export-dynamic", "-Wl,--strip-debug"]   # (the memory is exported by default)
+sys.exit(subprocess.call(out))

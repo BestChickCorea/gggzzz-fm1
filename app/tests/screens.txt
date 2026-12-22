@@ -1,0 +1,51 @@
+# the guide's screens
+wait 600
+shot screen-boot.png
+wait 5200
+key 0 down 100 0
+wait 80
+key 0 up
+wait 80
+key 14 down 100 0
+wait 60
+key 14 up
+wait 4500
+turn K2 1
+wait 60
+shot screen-home.png
+turn SELECT 3
+wait 100
+tap EDIT
+wait 60
+turn SELECT 3
+wait 40
+turn K1 7
+turn K4 2
+wait 1800
+shot screen-zoom.png
+tap PLAY
+wait 60
+key 4 down 100 70
+key 1 down 100 50
+wait 900
+shot screen-perform.png
+key 1 up
+key 4 up
+key 16 down 100 0
+wait 300
+shot screen-morph.png
+key 16 up
+wait 4500
+tap FX
+wait 1500
+shot screen-fx.png
+tap LFO
+wait 1500
+shot screen-motion.png
+tap GLO
+wait 1500
+shot screen-setup.png
+tap HOME
+tap SAVE
+wait 100
+shot screen-save.png
