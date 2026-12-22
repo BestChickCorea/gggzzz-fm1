@@ -4,7 +4,7 @@ A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](ht
 built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
 endorsed by M-VAVE. MPL-2.0.
 
-**Status: 0.1-dev. Not yet run on a real FM-1.**
+**Status: 0.2-dev. Not yet run on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the package.
 
@@ -37,10 +37,10 @@ endorsed by M-VAVE. MPL-2.0.
 | Control at 500 Hz on Core 0 | The same, as half the clusters on each 1 kHz tick | It shares its interrupt with the key scan, so each visit is short |
 | Black keys C#1 .. C#3 | F#3 .. F#5, in the same order | The FM-1's keys run F3 to G5 |
 | Pressure on every key | On the lowest 20 (F3 to C5) | The top seven have no analogue reading. Every pressure control sits on the lower 20 |
-| Chorus, grain scrub, 24-48 single-note MIDI slots, ring-mod pairs | Not yet; the ring mod is on the master | Left for after the first hardware test |
+| 24-48 single-note MIDI slots | Not yet | Left for after the first hardware test |
 
 ## Load (estimated, not measured)
 
 From the compiled loops and the instruction costs in pi32v2-isa's `docs/LLVM.md`: about 90 cycles an oscillator a sample, of the
-8,160 a core has at 360 MHz. That is roughly 40 % of CPU1 (36 oscillators), 25-30 % of CPU0 (12 and the effects), and
+8,160 a core has at 360 MHz. That is roughly 40 % of CPU1 (36 oscillators), about 30 % of CPU0 (12 and the effects), and
 75-80 % on one core alone. The screen's top right shows the real figure for CPU0's render.

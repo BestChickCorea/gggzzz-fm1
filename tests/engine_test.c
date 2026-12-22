@@ -51,7 +51,7 @@ int main(int argc, char **argv)
     run(&d, 1, 0, &pk, 0); ok(pk < 1e-6, "silent at the start");
 
     /* pitch: every root, no drift; the increment against exact maths, and the phase accumulator's own count */
-    drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); s.master.tension = 64; s.master.cutoff = 127;
+    drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); memset(&s.extra, 0, sizeof s.extra); s.master.tension = 64; s.master.cutoff = 127;
     worst = 0;
     for (i = -48; i <= 36; i += 7) {
         for (j = 0; j < 8; j++) { s.cluster[j].root_ct = i * 100; s.cluster[j].spread = 127; s.cluster[j].table = j; s.cluster[j].on = 1; }
@@ -71,7 +71,7 @@ int main(int argc, char **argv)
       ok(same, "two cores' shares and one core's: the same samples"); }
 
     /* aliasing: a saw at 3.5 kHz, all energy off its harmonics */
-    drone_init(&d, &md); drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); s.master.tension = 64; s.master.cutoff = 127;
+    drone_init(&d, &md); drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); memset(&s.extra, 0, sizeof s.extra); s.master.tension = 64; s.master.cutoff = 127;
     for (j = 0; j < 8; j++) s.cluster[j].on = 0;
     s.cluster[0].on = 1; s.cluster[0].root_ct = 3600; s.cluster[0].spread = 0; s.cluster[0].wave_a = s.cluster[0].wave_b = WAVE_SAW; s.cluster[0].width = 0;
     for (j = 1; j < 6; j++) s.cluster[0].osc[j].vol = 0;
@@ -95,6 +95,22 @@ int main(int argc, char **argv)
         if (argc > 1) { char f[200]; sprintf(f, "%s/scene%d.wav", argv[1], i + 1); wav(f, x, n); }
         free(x);
     }
+    /* solo: one oscillator, its cluster latched or not */
+    drone_init(&d, &md); drone_scene_factory(1, &s); for (j = 0; j < 8; j++) s.cluster[j].on = j < 2; drone_scene_recall(&d, &s, 0.1f); run(&d, 2, 0, 0, 0);
+    d.solo = 1 + 6 * 4 + 2; run(&d, 1.5, 0, 0, &rms); { int n = 0; for (j = 0; j < 48; j++) n += d.frame->osc[j].gl > 8 || d.frame->osc[j].gr > 8; ok(n == 1 && d.frame->osc[26].gl > 100 && rms > 0.002, "solo: one oscillator of the 48, its cluster not latched"); }
+    d.solo = 0; run(&d, 1.5, 0, 0, 0); { int n = 0; for (j = 0; j < 48; j++) n += d.frame->osc[j].gl > 8 || d.frame->osc[j].gr > 8; ok(n == 12, "solo let go: the two latched clusters again"); }
+    /* the freeze: every grain size and place; it holds with everything else silent, and lets go */
+    for (i = 0; i < 4; i++) {
+        drone_init(&d, &md); drone_scene_factory(2, &s); s.extra.grain = i * 42; drone_scene_recall(&d, &s, 0.1f); run(&d, 3, 0, 0, 0);
+        d.punch[PUNCH_FREEZE] = 48 + i * 26; run(&d, 0.5, 0, 0, 0); for (j = 0; j < 8; j++) d.edit[j].on = 0;
+        run(&d, 6, 0, 0, 0); run(&d, 1, 0, &pk, &rms); { double held = rms; d.punch[PUNCH_FREEZE] = 0; run(&d, 9, 0, 0, 0); run(&d, 1, 0, 0, &rms);
+        sprintf(b, "freeze, %3.0f ms grains: holds at %.0f dB, then gone", 2000 * d.frame->master.grain / DRONE_SR, 20 * log10(held)); ok(held > 0.02 && pk < 0.95 && rms < 0.002, b); }
+    }
+    /* chorus and ring mod do something, and stay in range */
+    for (i = 0; i < 2; i++) { double r0, p0; static float x0[88200], x1[88200]; double df = 0; drone_init(&d, &md); drone_init(&e, &me); drone_scene_factory(1, &s); s.extra.chorus = 0; memset(&s.master.drift, 0, 2); for (j = 0; j < 8; j++) s.cluster[j].ring = 0;
+        drone_scene_recall(&d, &s, 0); if (i) s.cluster[1].ring = 127; else s.extra.chorus = 127; drone_scene_recall(&e, &s, 0); t_ms = 0; run(&d, 1.5, 0, 0, 0); run(&d, 0.9, x0, &p0, &r0); t_ms = 0; run(&e, 1.5, 0, 0, 0); run(&e, 0.9, x1, &pk, &rms);
+        for (j = 0; j < 79000; j++) df += (x0[j] - x1[j]) * (x0[j] - x1[j]); df = sqrt(df / 79000);
+        sprintf(b, "%s: %.1f dB louder, %.0f%% of the sound changed", i ? "ring mod" : "chorus", 20 * log10(rms / r0), 100 * df / r0); ok(fabs(20 * log10(rms / r0)) < 3 && df / r0 > 0.1 && pk < 0.95, b); }
     /* everything on, every punch-in held, then panic */
     drone_scene_factory(6, &s); for (j = 0; j < 8; j++) s.cluster[j].on = 1;
     drone_scene_recall(&d, &s, 0.1f); for (j = 0; j < 9; j++) d.punch[j] = 127; for (j = 0; j < 8; j++) d.touch[j] = 127;

@@ -110,7 +110,7 @@ typedef struct {
     uint8_t width;                          /* stereo width of the six */
     uint8_t xfm;                            /* cross-FM depth INTO this cluster (clusters 2, 4, 6, 8) */
     uint8_t on;                             /* latched: the drone holds */
-    uint8_t rsv;
+    uint8_t ring;                           /* ring modulation BY the pair's other cluster (clusters 2, 4, 6, 8) */
     osc_param_t osc[DRONE_OSCS];
 } cluster_t;                                /* 48 bytes */
 
@@ -123,11 +123,20 @@ typedef struct {
     uint8_t cutoff, reso, fold, vowel, space, tension, drift, motion;
 } master_t;
 
+/* The rest of the effects' settings. Apart from master_t because they live in bytes that 0.1's first scenes kept at zero:
+ * zero must mean "as it was", so a scene saved then sounds the same now. */
+typedef struct {
+    uint8_t chorus;                         /* 0 off .. 127 */
+    uint8_t grain;                          /* the freeze's grain: 0 = 200 ms .. 127 = 5 ms */
+    uint8_t rsv;
+} extra_t;
+
 /* ----------------------------------------------------------------- a scene --- */
 /* Plain bytes, no pointers, no floats: stored in flash as it is. Eight fit one fm1-base store object (3,840 B). */
 #define DRONE_SCENE_VERSION 1u
 typedef struct {
-    uint8_t version, rsv[3];
+    uint8_t version;
+    extra_t extra;
     char name[12];                          /* zero-padded */
     master_t master;
     cluster_t cluster[DRONE_CLUSTERS];
@@ -144,6 +153,7 @@ typedef struct {
 typedef struct {
     int16_t morph;                          /* Q15 */
     int16_t pm;                             /* Q15 cross-FM depth from the pair's other cluster */
+    int16_t ring, rsv;                      /* Q15 ring modulation by it */
 } cluster_target_t;
 
 typedef struct {
@@ -154,6 +164,8 @@ typedef struct {
     float ring_mix;
     uint32_t ring_inc;                      /* Q8.24 */
     uint32_t freeze;
+    float chorus;                           /* 0 .. 1 */
+    uint32_t grain, scrub;                  /* the freeze: half a grain, and how far back it reads, in samples */
 } master_target_t;
 
 /* A whole control step. Written once, published, then never touched while it is latest or being read. */
@@ -225,9 +237,12 @@ static inline const drone_frame_t *drone_mailbox_claim(drone_mailbox_t *m)
 #define DRONE_DELAY 16384u                  /* samples a side, a power of two */
 #define DRONE_DELAY_TIME 13230u             /* the echo: 300 ms */
 
+#define DRONE_CHORUS 1024u                  /* samples a side, a power of two: 23 ms */
+
 typedef struct {                            /* the big buffers: fm1-base's pool (PLAT_POOL) */
     int16_t tab[DRONE_WAVES][DRONE_MIPS][DRONE_TAB + 1u];
     float dl[DRONE_DELAY], dr[DRONE_DELAY];
+    float cl[DRONE_CHORUS], cr[DRONE_CHORUS];
 } drone_mem_t;
 
 /* A share of the block: what one core renders into. A cache line apart, so the cores never share one. */
@@ -235,12 +250,16 @@ typedef struct {
     _Alignas(DRONE_LINE) int32_t l[DRONE_BLOCK];
     int32_t r[DRONE_BLOCK];                 /* the mix, Q20 */
     int32_t bus[DRONE_BLOCK];               /* a pair's modulator, then its phase offsets */
+    int32_t ring[DRONE_BLOCK];              /* the ring modulator's gain, Q12 */
+    int32_t tl[DRONE_BLOCK], tr[DRONE_BLOCK];   /* a cluster on its own, before the ring modulator */
 } drone_share_t;
 
 typedef struct {
     float lp1[2], lp2[2], fa1[2], fa2[2], fb1[2], fb2[2];
     float dc_x[2], dc_y[2], damp[2], env, gain, freeze;
     uint32_t wr, ring;
+    uint32_t cho_w, cho_lfo;
+    uint32_t g_age, g_half, g_old, g_new;   /* the freeze: one grain fading out while the next fades in */
 } drone_fx_t;
 
 #define DRONE_SCOPE 256u                    /* 46 ms */
@@ -255,9 +274,9 @@ typedef struct {                            /* the control step's own */
     float oct[DRONE_NOSC], gl[DRONE_NOSC], gr[DRONE_NOSC];
     float drift[DRONE_NOSC], drift_to[DRONE_NOSC];
     uint8_t mip[DRONE_NOSC];
-    float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS];
+    float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS];
     uint32_t lfo[DRONE_CLUSTERS], spin;
-    float master[8], punch[DRONE_PUNCHES], blend, bend_oct;
+    float master[8], extra[2], punch[DRONE_PUNCHES], blend, bend_oct;
     uint32_t rng, half, seq;
     drone_frame_t *out;                     /* the frame being filled */
 } drone_ctl_t;
@@ -266,8 +285,10 @@ typedef struct {
     /* ---- the player's settings (main loop; MIDI from the control step) ---- */
     cluster_t edit[DRONE_CLUSTERS];         /* what plays */
     master_t master;
+    extra_t extra;
     cluster_t other[DRONE_CLUSTERS];        /* what `blend` leans towards (two scene keys held, CC 8) */
     master_t other_master;
+    extra_t other_extra;
     uint8_t blend;                          /* 0 edit .. 127 other */
     uint8_t touch[DRONE_CLUSTERS];          /* touchplates: 0 up, 1 .. 127 how hard */
     uint8_t punch[DRONE_PUNCHES];           /* punch-ins: 0 off, 1 .. 127 */
@@ -275,6 +296,7 @@ typedef struct {
     int8_t octave, tune_ct;
     int8_t midi_st;                         /* MIDI transpose, semitones */
     uint8_t midi_held, midi_next, midi_swarm, midi_press;
+    uint8_t solo;                           /* 0, or 1 + the one oscillator heard (OSC ZOOM, a key held) */
     uint8_t shed;                           /* oscillators given up in each cluster, 0 .. 3 (overload) */
     float morph_k, release_k;               /* one-pole coefficients at DRONE_CTL_HZ */
     volatile uint32_t morph_steps;          /* control steps left of a scene morph; 0 = knobs answer at once */
@@ -285,7 +307,7 @@ typedef struct {
     /* ---- the render's ---- */
     const drone_frame_t *frame;             /* claimed for this block */
     _Alignas(DRONE_LINE) osc_t osc[DRONE_NOSC];
-    int32_t morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS];                  /* Q15.16, as last ramped to */
+    int32_t morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS];                  /* Q15.16, as last ramped to */
     drone_share_t share[2];                 /* [0] CPU0's, [1] CPU1's */
     drone_fx_t fx;
     int8_t scope[DRONE_SCOPE];              /* the left side, one sample in 8, going round: for the screen */

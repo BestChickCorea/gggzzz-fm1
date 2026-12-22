@@ -127,12 +127,13 @@ void app_init(void)
 }
 
 /* --------------------------------------------------------------------- UI --- */
-enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, NPAGES };
-static const char *const PAGE[NPAGES] = {"CLUSTER", "OSC ZOOM", "PERFORM", "MASTER FX", "MOTION", "SETUP"};
+enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_FX2, NPAGES };
+static const char *const PAGE[NPAGES] = {"CLUSTER", "OSC ZOOM", "PERFORM", "MASTER FX", "MOTION", "SETUP", "MORE FX"};
 static struct {
     uint32_t keys, btn, down_at[NKEYS];
     uint32_t msg_until, set_at, held_at;
     uint8_t page, cl, osc, redraw, saving, scene, blended, dirty, hot, held_used, full;
+    uint32_t osc_keys;                           /* white keys that went down in OSC ZOOM: they pick, not play */
     uint8_t knob_hot;                            /* the knob just turned, 1 .. 4 */
     char msg[2][28];
 } ui;
@@ -140,7 +141,7 @@ static uint8_t backup_held;
 
 static const uint8_t WHITE[16] = PLAT_WHITE_KEYS, BLACK[11] = PLAT_BLACK_KEYS;
 static const char *const PUNCH[DRONE_PUNCHES] = {"X-FM SURGE", "RING CRUSH", "SUB -1 OCT", "SUB -2 OCT", "SWARM FLARE",
-    "FILTER SWELL", "ECHO FREEZE", "STEREO SPIN", "TAPE SAG", "MUTATE", "PANIC"};
+    "FILTER SWELL", "GRAIN FREEZE", "STEREO SPIN", "TAPE SAG", "MUTATE", "PANIC"};
 static const char *const MODES[MIDI_MODES] = {"TRANSPOSE", "POLY LATCH", "GATED PAD"};
 static const char *const DESTS[TOUCH_DESTS] = {"VOLUME", "FOLD", "X-FM"};
 static const uint16_t HUE[DRONE_CLUSTERS] = {RGB(255, 96, 64), RGB(255, 144, 40), RGB(255, 200, 48), RGB(176, 224, 64),
@@ -169,12 +170,16 @@ static char *put_t(char *p, uint32_t i)          /* TIMES[i] as seconds */
     }
     return put(p, " S");
 }
-static char *put_note(char *p, int32_t ct)       /* cents from C4 as a note, with the cents left over */
+static char *put_name(char *p, int32_t ct)       /* cents from C4 as the nearest note, ten octaves either way */
 {
     static const char *const N[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    int32_t s = ct + 6050, n = s / 100, r = s % 100 - 50;      /* (roots go down to -4800: always positive) */
-    p = put(p, N[n % 12]);
-    p = put_n(p, n / 12 - 1);
+    const int32_t n = (ct + 12050) / 100;
+    return put_n(put(p, N[n % 12]), n / 12 - 6);
+}
+static char *put_note(char *p, int32_t ct)       /* the same, with the cents left over (a root: -4800 and up) */
+{
+    const int32_t r = (ct + 12050) % 100 - 50;
+    p = put_name(p, ct);
     if (r) {
         *p++ = ' ';
         p = put_sgn(p, r);
@@ -228,7 +233,18 @@ static void knob_get(uint32_t k, knob_t *o)
     case PG_CLUSTER * 8 + 4: o->name = "FINE"; put_note(v, c->root_ct); break;
     case PG_CLUSTER * 8 + 5: PCT("WIDTH", c->width); break;
     case PG_CLUSTER * 8 + 6: PCT("VOLUME", c->vol); break;
-    case PG_CLUSTER * 8 + 7: PCT("BUZZ FOLD", eng.master.fold); break;
+    case PG_CLUSTER * 8 + 7:
+        if (ui.cl & 1u) PCT("RING IN", c->ring);
+        else { o->name = "RING IN"; put(v, "NONE"); }
+        break;
+    case PG_FX2 * 8 + 0: case PG_FX2 * 8 + 4: PCT("CHORUS", eng.extra.chorus); break;
+    case PG_FX2 * 8 + 1: case PG_FX2 * 8 + 5: {      /* 200 ms down to 5 ms */
+        int32_t ms = (int32_t)(200.0f * fm_exp2f(-5.3219f * (float)eng.extra.grain * (1.0f / 127.0f)) + 0.5f);
+        o->name = "GRAIN"; put(put_n(v, ms), " MS"); o->frac = (uint8_t)(127 - eng.extra.grain);
+        break;
+    }
+    case PG_FX2 * 8 + 2: case PG_FX2 * 8 + 6: PCT("VOWEL", eng.master.vowel); break;
+    case PG_FX2 * 8 + 3: case PG_FX2 * 8 + 7: PCT("TENSION", eng.master.tension); break;
     case PG_ZOOM * 8 + 0: o->name = "OFFSET"; put(put_sgn(v, q->offset_st), " ST"); o->frac = (uint8_t)((q->offset_st + 24) * 127 / 48); break;
     case PG_ZOOM * 8 + 1: o->name = "FINE"; put(put_sgn(v, q->fine_ct), " CT"); o->frac = (uint8_t)((q->fine_ct + 50) * 127 / 100); break;
     case PG_ZOOM * 8 + 2: PCT("VOLUME", q->vol); break;
@@ -280,7 +296,11 @@ static void knob_turn(uint32_t k, int32_t n)
     case PG_CLUSTER * 8 + 4: c->root_ct = (int16_t)clamp_ct(c->root_ct + n); break;
     case PG_CLUSTER * 8 + 5: turn_u7(&c->width, n); break;
     case PG_CLUSTER * 8 + 6: turn_u7(&c->vol, n); break;
-    case PG_CLUSTER * 8 + 7: turn_u7(&eng.master.fold, n); break;
+    case PG_CLUSTER * 8 + 7: if (ui.cl & 1u) turn_u7(&c->ring, n); break;
+    case PG_FX2 * 8 + 0: case PG_FX2 * 8 + 4: turn_u7(&eng.extra.chorus, n); break;
+    case PG_FX2 * 8 + 1: case PG_FX2 * 8 + 5: turn_u7(&eng.extra.grain, -n); break;
+    case PG_FX2 * 8 + 2: case PG_FX2 * 8 + 6: turn_u7(&eng.master.vowel, n); break;
+    case PG_FX2 * 8 + 3: case PG_FX2 * 8 + 7: turn_u7(&eng.master.tension, n); break;
     case PG_ZOOM * 8 + 0: q->offset_st = (int8_t)clamp(q->offset_st + n, -24, 24); break;
     case PG_ZOOM * 8 + 1: q->fine_ct = (int8_t)clamp(q->fine_ct + n, -50, 50); break;
     case PG_ZOOM * 8 + 2: turn_u7(&q->vol, n); break;
@@ -306,7 +326,7 @@ static void knob_turn(uint32_t k, int32_t n)
     case PG_SETUP * 8 + 3: case PG_SETUP * 8 + 7: set.tune = (int8_t)clamp(set.tune + n, -50, 50); set_touched(); break;
     default: break;
     }
-    if (ui.page < PG_MOTION || (ui.page == PG_MOTION && k < 2u))
+    if (ui.page < PG_MOTION || ui.page == PG_FX2 || (ui.page == PG_MOTION && k < 2u))
         ui.dirty = 1;
     ui.knob_hot = (uint8_t)(k + 1u);
     ui.held_at = plat_ms();
@@ -324,6 +344,7 @@ static void knob_turn(uint32_t k, int32_t n)
 static void page_to(uint32_t p)
 {
     ui.page = (uint8_t)p;
+    eng.solo = 0;
     ui.redraw = 1;
     ui.knob_hot = 0;
     if (ann_on())
@@ -377,11 +398,55 @@ static void scene_key(uint32_t i)                /* an upper white key went down
 }
 
 /* ---- the panel ---- */
+static void osc_reset(uint32_t i)                /* as its cluster has it */
+{
+    static const osc_param_t PLAIN = {0, 0, 100, 0, WAVE_CLUSTER, 0};
+    cl()->osc[i] = PLAIN;
+    ui.dirty = 1;
+}
+
+/* OSC ZOOM: the lower white keys pick. 1 .. 6 an oscillator (held: solo; with SEL: back to plain), 7 and 8 the
+ * cluster before and after */
+static void zoom_key(uint32_t i)
+{
+    char t[24], *p;
+    if (i >= DRONE_OSCS) {
+        ui.cl = (uint8_t)((ui.cl + (i == DRONE_OSCS ? DRONE_CLUSTERS - 1u : 1u)) % DRONE_CLUSTERS);
+        put_n(t, ui.cl + 1);
+        if (ann_on())
+            ann_say("CLUSTER", t, ANN_NOW);
+    } else {
+        ui.osc = (uint8_t)i;
+        p = put_n(t, (int32_t)i + 1);
+        if (sel()) {
+            osc_reset(i);
+            put(p, " AS ITS CLUSTER");
+            app_say("OSCILLATOR", t);
+        } else if (ann_on())
+            ann_say("OSC", t, ANN_NOW);
+    }
+    ui.redraw = 1;
+}
+
 static void key_change(uint32_t k, int down, uint32_t now)
 {
     uint32_t i;
     if (down)
         ui.down_at[k] = now;
+    for (i = 0; i < 8u; i++) {
+        if (WHITE[i] != k)
+            continue;
+        if (down && ui.page == PG_ZOOM) {
+            ui.osc_keys |= 1u << k;
+            zoom_key(i);
+            return;
+        }
+        if (!down && (ui.osc_keys >> k & 1u)) {  /* (as it went down, whatever the page is now) */
+            ui.osc_keys &= ~(1u << k);
+            ui.redraw = 1;
+            return;
+        }
+    }
     for (i = 0; i < 8u; i++) {
         if (WHITE[i] == k) {                     /* a touchplate: a tap latches, a hold swells */
             if (down) {
@@ -427,13 +492,21 @@ static void key_change(uint32_t k, int down, uint32_t now)
 
 static void keys_held(void)                      /* pressure: the touchplates and the punch-ins */
 {
-    uint32_t i;
+    const uint32_t play = ui.keys & ~ui.osc_keys, now = plat_ms();
+    uint32_t i, solo = 0;
+    for (i = 0; i < DRONE_OSCS; i++)             /* a zoom key held past a tap: that oscillator alone */
+        if (ui.page == PG_ZOOM && (ui.keys & ui.osc_keys) >> WHITE[i] & 1u && now - ui.down_at[WHITE[i]] > 220u)
+            solo = 1u + ui.cl * DRONE_OSCS + i;
+    if (solo != eng.solo) {
+        eng.solo = (uint8_t)solo;
+        ui.redraw = 1;
+    }
     for (i = 0; i < 8u; i++)
-        if (ui.keys >> WHITE[i] & 1u)
+        if (play >> WHITE[i] & 1u)
             eng.touch[i] = (uint8_t)(56u + touch_pressure(WHITE[i]) * 71u / 127u);
     for (i = 0; i < PUNCH_MUTATE; i++)
         if (ui.keys >> BLACK[i] & 1u) {          /* the top row (C#5 up) has no pressure: all the way */
-            uint32_t deep = i == PUNCH_XFM || i == PUNCH_FILTER;
+            uint32_t deep = i == PUNCH_XFM || i == PUNCH_FILTER || i == PUNCH_FREEZE;
             eng.punch[i] = deep && touch_sensed(BLACK[i]) ? (uint8_t)(48u + touch_pressure(BLACK[i]) * 79u / 127u) : 127u;
         }
 }
@@ -453,7 +526,7 @@ static void button(uint32_t b)
     case B_HOME: ui.saving = 0; page_to(PG_CLUSTER); break;
     case B_EDIT: page_to(ui.page == PG_ZOOM ? PG_CLUSTER : PG_ZOOM); break;
     case B_PLAY: page_to(ui.page == PG_PERFORM ? PG_CLUSTER : PG_PERFORM); break;
-    case B_FX: page_to(PG_FX); break;
+    case B_FX: page_to(ui.page == PG_FX ? PG_FX2 : PG_FX); break;
     case B_LFO: page_to(PG_MOTION); break;
     case B_GLO: page_to(PG_SETUP); break;
     case B_SAVE:
@@ -521,14 +594,19 @@ void app_input_only(void) { input(); }
 static void lights(void)
 {
     uint32_t i, b = 0, k = 0, dk = 0, db = 1u << B_HOME | 1u << B_EDIT | 1u << B_PLAY | 1u << B_FX | 1u << B_LFO | 1u << B_GLO | 1u << B_SAVE;
-    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO};
+    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_FX};
     b |= 1u << PB[ui.page];
     if (ui.saving && (plat_ms() >> 8 & 1u))
         b |= 1u << B_SAVE;
     if (sel())
         b |= 1u << B_SEL;
     for (i = 0; i < 8u; i++) {
-        if (eng.edit[i].on || eng.touch[i])
+        if (ui.page == PG_ZOOM) {                /* the picker: where you are; 7 and 8 glow as arrows */
+            if (i == ui.osc)
+                k |= 1u << WHITE[i];
+            else
+                dk |= 1u << WHITE[i];
+        } else if (eng.edit[i].on || eng.touch[i])
             k |= 1u << WHITE[i];
         else
             dk |= 1u << WHITE[i];
@@ -613,6 +691,50 @@ static void draw_field(uint32_t from, uint32_t rows)
     cv_blit(0, 30 + from * 15u);
 }
 
+/* OSC ZOOM: the six side by side. Each: its number, the note it plays, its wave as it is now, its level (the bar) and
+ * its place left to right (the tick under it) */
+static void draw_zoom(void)
+{
+    const cluster_t *c = cl();
+    uint32_t i;
+    int32_t x, j, y, last;
+    cv_begin(240, 120, C_BLACK);
+    for (i = 0; i < DRONE_OSCS; i++) {
+        const osc_param_t *q = &c->osc[i];
+        const uint32_t s = ui.cl * DRONE_OSCS + i;
+        const int me = i == ui.osc, alone = eng.solo == s + 1u, dim = eng.solo && !alone;
+        const uint16_t hue = dim ? shade(HUE[ui.cl], 5) : me ? HUE[ui.cl] : shade(HUE[ui.cl], 11);
+        const uint32_t wa = q->wave < DRONE_WAVES ? q->wave : c->wave_a, wb = q->wave < DRONE_WAVES ? q->wave : c->wave_b;
+        const int16_t *a = mem.tab[wa][2], *b = mem.tab[wb][2];
+        const float tab = kSpreadTables[c->table][i] * (float)c->spread * (1.0f / 127.0f) * (float)eng.master.tension * (1.0f / 64.0f);
+        const int32_t ct = c->root_ct + (int32_t)(tab * 1200.0f + (tab < 0.0f ? -0.5f : 0.5f)) + q->offset_st * 100 + q->fine_ct;
+        char t[16];
+        x = 1 + (int32_t)i * 40;
+        cv_rect(x, 0, 38, 119, me ? C_LINE : C_BLACK);
+        if (me)
+            cv_rect(x, 0, 38, 3, HUE[ui.cl]);
+        put_n(t, (int32_t)i + 1);
+        cv_text(x + 4, 5, &FONT_M, t, me ? C_WHITE : C_DIM);
+        if (alone)
+            cv_text(x + 16, 12, &FONT_T, "SOLO", C_WHITE);
+        put_name(t, ct);                         /* the nearest note; the cents are on the knobs */
+        cv_text(x + 4, 30, &FONT_B, t, dim ? C_DIM : me ? C_WHITE : C_GRAY);
+        for (j = 0, last = 0; j <= 30; j++) {    /* one cycle and a bit */
+            const uint32_t at = (uint32_t)j * 21u & 511u;
+            y = 59 - (a[at] + (((b[at] - a[at]) * (int32_t)c->morph) >> 7)) / 2700;
+            if (j)
+                cv_line(x + 3 + j, last, x + 4 + j, y, hue);
+            last = y;
+        }
+        y = q->vol * 30 / 127;
+        cv_rect(x + 4, 77, 30, 30, me ? C_BLACK : C_LINE);
+        cv_rect(x + 4, 107 - y, 30, y, hue);
+        cv_rect(x + 4, 113, 30, 1, C_DIM);
+        cv_rect(x + 4 + (q->pan + 64) * 27 / 127, 111, 3, 5, me ? C_WHITE : C_GRAY);
+    }
+    cv_blit(0, 30);
+}
+
 static void draw_perform(uint32_t half)          /* the key map: what each key does */
 {
     uint32_t i;
@@ -647,14 +769,13 @@ static void draw_scope(void)
     char t[64], *p;
     int32_t i, at = 0, y, last;
     cv_begin(240, 32, C_BLACK);
-    if (ui.page == PG_CLUSTER || ui.page == PG_ZOOM) {
+    if (ui.page == PG_ZOOM)
+        cv_text(6, 1, &FONT_T, "KEYS 1-6 PICK, HOLD: SOLO    7 8 CLUSTER", C_GRAY);
+    if (ui.page == PG_CLUSTER) {
         const cluster_t *c = cl();
         p = put(t, drone_spread_name(c->table));
         p = put(p, "   ");
-        if (ui.page == PG_ZOOM && c->osc[ui.osc].wave != WAVE_CLUSTER)
-            put(p, drone_wave_name(c->osc[ui.osc].wave));
-        else
-            put(put(put(p, drone_wave_name(c->wave_a)), " > "), drone_wave_name(c->wave_b));
+        put(put(put(p, drone_wave_name(c->wave_a)), " > "), drone_wave_name(c->wave_b));
         cv_text(6, 1, &FONT_T, t, C_GRAY);
     }
     {   /* from a rise through zero, so it stands still; as tall as it can be, up to eight times */
@@ -744,6 +865,8 @@ void app_frame(void)
         if (ui.page == PG_PERFORM) {
             draw_perform(0);
             draw_perform(1);
+        } else if (ui.page == PG_ZOOM) {
+            draw_zoom();
         } else {
             draw_field(0, 4);
             draw_field(4, 4);
@@ -776,6 +899,10 @@ int app_expect(const char *what, int *got)
     if (!strcmp(what, "page")) *got = ui.page;
     else if (!strcmp(what, "cluster")) *got = ui.cl + 1;
     else if (!strcmp(what, "osc")) *got = ui.osc + 1;
+    else if (!strcmp(what, "solo")) *got = eng.solo;
+    else if (!strcmp(what, "chorus")) *got = eng.extra.chorus;
+    else if (!strcmp(what, "grain")) *got = eng.extra.grain;
+    else if (!strcmp(what, "ring")) *got = cl()->ring;
     else if (!strcmp(what, "scene")) *got = ui.scene + 1;
     else if (!strcmp(what, "blend")) *got = eng.blend;
     else if (!strcmp(what, "on")) { *got = 0; for (i = 0; i < 8u; i++) *got |= eng.edit[i].on << i; }
@@ -797,4 +924,7 @@ int app_expect(const char *what, int *got)
     else return 0;
     return 1;
 }
+#endif
+#ifdef __wasm__                                  /* the emulator's page: which page is up, to label its keys */
+__attribute__((used, visibility("default"))) uint32_t web_app_page(void) { return ui.page; }
 #endif

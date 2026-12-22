@@ -23,6 +23,11 @@ turn K1 7
 turn K4 2
 wait 1800
 shot screen-zoom.png
+key 4 down 100 0
+wait 900
+shot screen-solo.png
+key 4 up
+wait 100
 tap PLAY
 wait 60
 key 4 down 100 70
@@ -39,6 +44,10 @@ wait 4500
 tap FX
 wait 1500
 shot screen-fx.png
+tap FX
+turn K2 -30
+wait 800
+shot screen-fx2.png
 tap LFO
 wait 1500
 shot screen-motion.png
