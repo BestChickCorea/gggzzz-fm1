@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Buzz Box's installer as one HTML file, with the firmware inside: open it in Chrome or Edge, Connect, Install.
+"""GGGZZZ's installer as one HTML file, with the firmware inside: open it in Chrome or Edge, Connect, Install.
 No terminal, no web site, no internet. Like the emulator and the guide, it opens from disk with a double-click.
 
-    tools/make_installer.py [PACKAGE] [OUT_DIR]       (defaults: app/build/buzz-box.fwsc, site/)
+    tools/make_installer.py [PACKAGE] [OUT_DIR]       (defaults: app/build/gggzzz.fwsc, site/)
 
-  OUT_DIR/Buzz Box Installer.html   one page, as Evenkeel's: back up and restore the scenes and settings, then
+  OUT_DIR/GGGZZZ Installer.html   one page, as Evenkeel's: back up and restore the scenes and settings, then
                                         install. fm1-base's web installer (base/web/installer.html, the site's
                                         install/ page) filled in as tools/make_site.py fills it, with the package and
                                         m-bootloader inside it (base64) and its scripts inlined; fm1-base's backup page
@@ -36,10 +36,10 @@ BASE = ROOT / "base"
 sys.path.insert(0, str(BASE / "tools"))
 import make_site as ms  # noqa: E402  (fm1-base's site generator: the same page, filled the same way)
 
-INSTALLER = "Buzz Box Installer.html"
+INSTALLER = "GGGZZZ Installer.html"
 HARDWARE_UNTESTED = True                         # False once it has run on an FM-1: the warning at the top goes
-OLD_BACKUP = "Buzz Box Backup.html"          # (the backup page of its own, before it went into the installer)
-GUIDE = "Buzz Box Guide.html"
+OLD_BACKUP = "GGGZZZ Backup.html"          # (the backup page of its own, before it went into the installer)
+GUIDE = "GGGZZZ Guide.html"
 
 
 def version_of(product, prefix):
@@ -51,7 +51,7 @@ def version_of(product, prefix):
     if product == prefix + "00":
         app_v = re.search(r'#define APP_VERSION "([^"]+)"', (APP / "app.h").read_text()).group(1)
         return f"{app_v} (development build)"
-    raise SystemExit(f"the package says {product!r}, not Buzz Box ({prefix}...): build it with ./build.sh")
+    raise SystemExit(f"the package says {product!r}, not GGGZZZ ({prefix}...): build it with ./build.sh")
 
 
 def fonts_inline():
@@ -137,7 +137,7 @@ def with_backup(html, bak):
         raise SystemExit(f"backup page: script ids not renamed: {sorted(set(left))}")
     body = body.replace("<h2", "<h3").replace("</h2>", "</h3>")
     section = ('<section id="bk" aria-labelledby="bk-h">\n  <h2 id="bk-h">Back up first</h2>\n'
-               '  <p class="small">Installing can lose what Buzz Box has saved. Back up your scenes and settings '
+               '  <p class="small">Installing can lose what GGGZZZ has saved. Back up your scenes and settings '
                'here first; restore them after.</p>\n' + body + '</section>\n  <h2>Install</h2>\n')
     # the installer's "Back up first" box becomes the section; the confirm dialog's link goes to it
     a = html.index('<p class="backup">')
@@ -152,7 +152,7 @@ def with_backup(html, bak):
 
 
 def main():
-    pkg = Path(sys.argv[1]) if len(sys.argv) > 1 else APP / "build" / "buzz-box.fwsc"
+    pkg = Path(sys.argv[1]) if len(sys.argv) > 1 else APP / "build" / "gggzzz.fwsc"
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "site"
     if not pkg.exists():
         raise SystemExit(f"no {pkg}: build the firmware first (./build.sh)")
@@ -162,8 +162,8 @@ def main():
     version = version_of(product, conf["id_prefix"])
     if b"FELUCCA-LOADER-1" not in raw:
         raise SystemExit(f"{pkg}: no update loader in it")
-    name = "Buzz Box"
-    pkg_name = "embedded/buzz-box-" + re.sub(r"[^A-Za-z0-9.-]", "-", version.split(" ")[0]) + ".fwsc"
+    name = "GGGZZZ"
+    pkg_name = "embedded/gggzzz-" + re.sub(r"[^A-Za-z0-9.-]", "-", version.split(" ")[0]) + ".fwsc"
     boot = BASE / "web" / "m-bootloader" / f"fm1-uboot-{ms.MBOOT_VERSION}.fwsc"
     boot_name = f"embedded/m-bootloader-{ms.MBOOT_VERSION}.fwsc"
 

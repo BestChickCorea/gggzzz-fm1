@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* Buzz Box: the drone engine's data structures and API. Freestanding C99, no malloc, no libm.
+/* GGGZZZ: the drone engine's data structures and API. Freestanding C99, no malloc, no libm.
  *
  * WHO RUNS WHERE (fm1-base's contract, not an operating system's threads)
  *

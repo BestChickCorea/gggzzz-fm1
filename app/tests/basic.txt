@@ -1,4 +1,4 @@
-# Buzz Box in the host simulator, the panel end to end: app/build/host/buzz-box_host app/tests/basic.txt app/build/host
+# GGGZZZ in the host simulator, the panel end to end: app/build/host/gggzzz_host app/tests/basic.txt app/build/host
 wait 600
 expect steps 1
 expect on 0

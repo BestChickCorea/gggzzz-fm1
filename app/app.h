@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* Buzz Box: the app's half of the contract with fm1-base (base/include/plat.h, device/unity.c, host/plat_host.c). */
+/* GGGZZZ: the app's half of the contract with fm1-base (base/include/plat.h, device/unity.c, host/plat_host.c). */
 #pragma once
 #include <stdint.h>
 #include "plat.h"
 
-#define APP_NAME "BUZZ BOX"
+#define APP_NAME "GGGZZZ"
 #ifndef APP_VERSION                      /* a release build passes its own (base/tools/build.py --release X.Y) */
-#define APP_VERSION "0.11-dev"
+#define APP_VERSION "0.12-dev"
 #endif
 #define APP_SPLASH_RGB RGB(255, 170, 40)
 #define APP_BLOCK 128u                   /* frames per audio block, 2.9 ms: DRONE_BLOCK */

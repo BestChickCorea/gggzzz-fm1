@@ -1,8 +1,8 @@
-# Buzz Box build settings (base/tools/build.py)
-name = "BUZZ-BOX"
+# GGGZZZ build settings (base/tools/build.py)
+name = "GGGZZZ"
 id_prefix = "FM-1_488"         # package identity: dev builds FM-1_48800, release X.Y.Z FM-1_488XXYYZZ (48 oscillators, 8 clusters)
-usb_manufacturer = "Buzz Box"
-usb_product = "Buzz Box"
+usb_manufacturer = "GGGZZZ"
+usb_product = "GGGZZZ"
 toolchain = "open"             # Julius Vitkauskas's pi32v2-llvm (clang 23, ld.lld)
 cpu2 = true                    # the second core renders three of the four cluster pairs
 cpu2_fallback = true           # a unit whose second core misreads carries on with one (fewer oscillators if it must)
@@ -11,15 +11,15 @@ o2 = ["dsp/drone_engine.c"]
 include = ["dsp"]
 words = "words.tsv"
 tagline = "a 48-oscillator drone synthesizer for the FM-1"
-repo = "https://github.com/BestChickCorea/buzz-box"
+repo = "https://github.com/BestChickCorea/gggzzz-fm1"
 licence = "MPL-2.0"
 credits = ""
 author = "BestChickCorea"
-description = "Buzz Box turns the M-VAVE FM-1 into a drone machine: eight drones of six oscillators each, 48 in all, tuned by spread tables from super-saw to just intonation, undertones and gamelan. The lower white keys are touchplates that latch and swell, the upper ones morph between eight scenes, and the black keys are momentary punch-ins. Cross-FM, a wavefolder, a resonant and a vowel filter, a ping-pong echo you can freeze, MIDI over USB and TRS."
+description = "GGGZZZ turns the M-VAVE FM-1 into a drone machine: eight drones of six oscillators each, 48 in all, tuned by spread tables from super-saw to just intonation, undertones and gamelan. The lower white keys are touchplates that latch and swell, the upper ones morph between eight scenes, and the black keys are momentary punch-ins. Cross-FM, a wavefolder, a resonant and a vowel filter, a ping-pong echo you can freeze, MIDI over USB and TRS."
 tags = ["synth", "generative"]
 backup = true                  # scenes and settings backed up and restored over USB
 backup_ext = "buzzbak"
 backup_holds = "your eight scenes and settings"
-install = "https://bestchickcorea.github.io/buzz-box/install/"
-site = "https://bestchickcorea.github.io/buzz-box/"
+install = "https://bestchickcorea.github.io/gggzzz-fm1/install/"
+site = "https://bestchickcorea.github.io/gggzzz-fm1/"
 screenshot = "docs/img/screen-home.png"

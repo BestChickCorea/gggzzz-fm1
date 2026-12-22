@@ -1,10 +1,10 @@
-# Buzz Box
+# GGGZZZ
 
 A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base),
 built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
 endorsed by M-VAVE. MPL-2.0.
 
-**Status: 0.11-dev. Not yet run on a real FM-1.**
+**Status: 0.12-dev. Not yet run on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
 browser. Until this has run on real hardware, install it only with a backup of the FM-1, and at your own risk.

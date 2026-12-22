@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Buzz Box Guide</title>
-<!-- The Buzz Box guide. Source: docs/guide.html (images in docs/img, made by app/tests/screens.txt in the host
-     simulator). tools/make_guide.py puts the images inside: site/Buzz Box Guide.html. -->
+<title>GGGZZZ Guide</title>
+<!-- The GGGZZZ guide. Source: docs/guide.html (images in docs/img, made by app/tests/screens.txt in the host
+     simulator). tools/make_guide.py puts the images inside: site/GGGZZZ Guide.html. -->
 <style>
 :root { --page: #f6f4f0; --ink: #1d2126; --dim: #5b626a; --line: #dcd7cf; --accent: #a85a00; --card: #fffdf9; --code: #ece8e1; }
 @media (prefers-color-scheme: dark) { :root { --page: #121417; --ink: #e8eaed; --dim: #a0a8b2; --line: #2c3036; --accent: #f0a050; --card: #191c20; --code: #22262b; } }
@@ -47,13 +47,13 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <div class="wrap">
 <nav class="toc" aria-label="Contents"><ol><li><a href="#start">Quick start</a></li><li><a href="#idea">How it is built</a></li><li><a href="#keys">The keys</a></li><li><a href="#latch">Latch and hold</a></li><li><a href="#pages">The pages</a></li><li><a href="#chord">Chords</a></li><li><a href="#tables">The spread tables</a></li><li><a href="#scenes">Scenes and saving</a></li><li><a href="#undo">Undo</a></li><li><a href="#midi">MIDI</a></li><li><a href="#install">Install</a></li><li><a href="#trouble">If something goes wrong</a></li><li><a href="#specs">Specifications</a></li></ol></nav>
 <main>
-<h1>Buzz Box Guide</h1>
+<h1>GGGZZZ Guide</h1>
 <p class="lede">A 48-oscillator drone synthesizer for the M-VAVE FM-1. Version {{VERSION}}, {{BUILD}}.</p>
-<p><a href="Buzz Box Emulator.html">Open the emulator</a> · <a href="Buzz Box Installer.html">Open the installer</a></p>
-<div class="note">Buzz Box hasn’t run on a real FM-1 yet. If you install it, back up your FM-1 first; it’s at your own risk.</div>
+<p><a href="GGGZZZ Emulator.html">Open the emulator</a> · <a href="GGGZZZ Installer.html">Open the installer</a></p>
+<div class="note">GGGZZZ hasn’t run on a real FM-1 yet. If you install it, back up your FM-1 first; it’s at your own risk.</div>
 <h2 id="start">Quick start</h2>
 <ol>
-<li>Try it first in the <a href="Buzz Box Emulator.html">emulator</a>: it runs the same firmware code in your browser. Tap the screen to turn it on.</li>
+<li>Try it first in the <a href="GGGZZZ Emulator.html">emulator</a>: it runs the same firmware code in your browser. Tap the screen to turn it on.</li>
 <li><b>Tap the first white key.</b> Drone 1 fades in and stays. Tap the next few: each adds a layer. Tap one again and it fades out.</li>
 <li><b>Hold</b> a white key instead of tapping: it swells, and swells more as you press harder.</li>
 <li><b>Tap a scene key</b> (the 9th to 16th white keys). Everything glides to that scene over three seconds.</li>
@@ -61,7 +61,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <li>Press <b>SEQ</b>, then any key: all eight drones play that chord. <b>KNOB 1</b> changes the chord. HOME goes back.</li>
 <li>Too much? The last black key is <b>Panic</b>: every drone fades out.</li>
 </ol>
-<div class="note">Buzz Box starts silent. Nothing sounds until you tap a white key.</div>
+<div class="note">GGGZZZ starts silent. Nothing sounds until you tap a white key.</div>
 <h2 id="idea">How it is built</h2>
 <p>There are <b>eight drones</b>. Each is one thick voice made of <b>six oscillators</b>: 48 in all. You set a drone’s root note and pick a <b>spread table</b>, and its six oscillators fan out from the root by that table.</p>
 <div class="flow">8 drones x 6 oscillators -> cross-FM and ring mod (1>2, 3>4, 5>6, 7>8) -> mix
@@ -125,24 +125,24 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <ol>
 <li><b>Back up the whole flash</b> with <a href="https://github.com/jvitkauskas/m-flasher">M-Flasher</a>. The installer page can’t read the stock firmware out.</li>
 <li>If the FM-1 is on something older than V15, update it with M-VAVE’s updater first.</li>
-<li>On a computer, open <b>Buzz Box Installer.html</b> in <b>Chrome or Edge</b>. Phones, Safari and Firefox won’t do.</li>
+<li>On a computer, open <b>GGGZZZ Installer.html</b> in <b>Chrome or Edge</b>. Phones, Safari and Firefox won’t do.</li>
 <li>Plug the FM-1 straight in with a USB cable that carries data. Close your DAW: only one program can use it.</li>
 <li>Press <b>Connect</b>, allow MIDI, then <b>Install</b>. Don’t unplug it until the page says it’s done.</li>
 </ol>
 <h3>First test on the hardware</h3>
 <ol>
 <li>Turn MASTER down before you start.</li>
-<li>Look at the top right of the screen. <b>2 CORES</b> means both are working. <b>1 CORE</b> means the second was given up: Buzz Box still plays.</li>
+<li>Look at the top right of the screen. <b>2 CORES</b> means both are working. <b>1 CORE</b> means the second was given up: GGGZZZ still plays.</li>
 <li>Latch all eight drones and read the percentage. <b>LIGHT</b> means it gave up some oscillators to keep up.</li>
 <li>Hold every punch-in, morph through all the scenes, and leave it running for an hour.</li>
 </ol>
 <h3>Going back</h3>
 <p>The installer page can put M-VAVE’s stock firmware back, and so can any other FM-1 installer. If the install is cut off, connect and install again.</p>
 <h2 id="trouble">If something goes wrong</h2>
-<div class="tw"><table><thead><tr><th>What you see</th><th>What to do</th></tr></thead><tbody><tr><td>No sound</td><td>Tap a white key, then turn MASTER up. Buzz Box starts silent, and with a long fade in it can take a while</td></tr><tr><td>Sound but it’s very dark</td><td>Effects page (FX): raise CUTOFF</td></tr><tr><td>The pitch is far off</td><td>OCT− and OCT+ show the octave. A MIDI note also transposes: play C4 to reset it</td></tr><tr><td>LIGHT on the screen</td><td>The chip is over its limit. Let go of some drones; the oscillators come back after a few seconds</td></tr><tr><td>The installer doesn’t find it</td><td>Another cable, no hub, close other music programs, reload the page</td></tr></tbody></table></div>
+<div class="tw"><table><thead><tr><th>What you see</th><th>What to do</th></tr></thead><tbody><tr><td>No sound</td><td>Tap a white key, then turn MASTER up. GGGZZZ starts silent, and with a long fade in it can take a while</td></tr><tr><td>Sound but it’s very dark</td><td>Effects page (FX): raise CUTOFF</td></tr><tr><td>The pitch is far off</td><td>OCT− and OCT+ show the octave. A MIDI note also transposes: play C4 to reset it</td></tr><tr><td>LIGHT on the screen</td><td>The chip is over its limit. Let go of some drones; the oscillators come back after a few seconds</td></tr><tr><td>The installer doesn’t find it</td><td>Another cable, no hub, close other music programs, reload the page</td></tr></tbody></table></div>
 
 <h2 id="specs">Specifications</h2>
 <div class="tw"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>Oscillators</td><td>48, in 8 drones of 6; 7 band-limited waves, morphing in pairs</td></tr><tr><td>Sound</td><td>44.1 kHz, stereo, 24-bit out</td></tr><tr><td>Range</td><td>Drone roots C0 to C7 (16 Hz to 2.1 kHz). Oscillators go two octaves further by Offset, and OCT moves everything two more; at the limits, 2 Hz to 8.4 kHz. Overtones to about 20 kHz. Low-pass filter 39 Hz to 19.5 kHz</td></tr><tr><td>Control</td><td>Every value recomputed 500 times a second</td></tr><tr><td>Cores</td><td>36 oscillators on the second core, 12 and the effects on the first; all on one if it must</td></tr><tr><td>Memory</td><td>8 scenes on the FM-1, backed up over USB</td></tr><tr><td>Licence</td><td>MPL-2.0, on fm1-base and felucca-bsp</td></tr></tbody></table></div>
 <p>Not in this version: the 24–48 single-note MIDI mode.</p>
-<footer>Buzz Box is unofficial firmware, not made or endorsed by M-VAVE. Install it at your own risk.</footer>
+<footer>GGGZZZ is unofficial firmware, not made or endorsed by M-VAVE. Install it at your own risk.</footer>
 </main></div></body></html>

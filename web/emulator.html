@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Buzz Box Emulator</title>
-<!-- Buzz Box on the M-VAVE FM-1, in the browser. The firmware's own app (app/app.c and the engine in app/dsp/),
+<title>GGGZZZ Emulator</title>
+<!-- GGGZZZ on the M-VAVE FM-1, in the browser. The firmware's own app (app/app.c and the engine in app/dsp/),
      on fm1-base's host platform, compiled to WebAssembly: it draws the 240x240 screen, sets the lights and makes the
      sound, exactly as the host simulator that the tests run. This page is only the hardware around it.
      Made by tools/make_emulator.py from web/emulator.html and app/build/emu/app.wasm. -->
@@ -90,8 +90,8 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
 <main>
   <header class="top">
     <div>
-      <h1>Buzz Box on the FM-1</h1>
-      <p class="sub">The Buzz Box firmware in your browser: the same C that runs on the M-VAVE FM-1 draws the screen, lights the buttons and keys, and makes the sound. <span id="build"></span> <a href="Buzz Box Guide.html">Read the guide</a>.</p>
+      <h1>GGGZZZ on the FM-1</h1>
+      <p class="sub">The GGGZZZ firmware in your browser: the same C that runs on the M-VAVE FM-1 draws the screen, lights the buttons and keys, and makes the sound. <span id="build"></span> <a href="GGGZZZ Guide.html">Read the guide</a>.</p>
     </div>
     <div class="tools">
       <button type="button" id="midiBtn">Connect MIDI keyboard</button>
@@ -102,7 +102,7 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
       <input type="file" id="loadFile" accept=".buzzbak" hidden>
     </div>
   </header>
-  <div id="stage"><div id="dev" role="application" aria-label="Buzz Box on the FM-1"></div></div>
+  <div id="stage"><div id="dev" role="application" aria-label="GGGZZZ on the FM-1"></div></div>
   <p class="said" id="said" aria-live="polite"><span>The screen says:</span> <b id="saidText">(turn it on)</b></p>
   <p class="msg" id="msg" role="status"></p>
   <div class="guide">
@@ -138,7 +138,7 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
     </section>
   </div>
   <footer id="foot">
-    Buzz Box is an unofficial firmware, not made or endorsed by M-VAVE. The emulator is the firmware's app on fm1-base's host platform (MPL-2.0, Charles Vestal) and felucca-bsp (MPL-2.0); screen fonts Barlow (SIL Open Font License). <span id="hash"></span>
+    GGGZZZ is an unofficial firmware, not made or endorsed by M-VAVE. The emulator is the firmware's app on fm1-base's host platform (MPL-2.0, Charles Vestal) and felucca-bsp (MPL-2.0); screen fonts Barlow (SIL Open Font License). <span id="hash"></span>
   </footer>
 </main>
 <script>
@@ -149,11 +149,11 @@ const $ = id => document.getElementById(id);
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
-const KEYPFX = 'buzzbox.emu.';
+const KEYPFX = 'buzzbox.emu.';   /* (its first name: what people have saved stays) */
 
 /* ---- the panel. Indices are the firmware's (fm1-base plat.h): buttons B_FX .. B_OCTUP, encoders EN_SELECT .. EN_K4 ---- */
 const BTN = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY/STOP', 'REC', 'OCT−', 'OCT+'];
-/* what Buzz Box does with each (small, under the FM-1's own label) */
+/* what GGGZZZ does with each (small, under the FM-1's own label) */
 const BTN_DOES = ['effects', 'ALL', 'fades', 'motion', 'zoom', 'setup', 'drones', 'hold key', 'LATCH', 'chord', 'perform', 'UNDO', '', ''];
 const BTN_SAY = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY STOP', 'REC', 'octave down', 'octave up'];
 const EN = { SELECT: 0, ALGO: 1, PRESET: 2, K1: 3, K2: 4, K3: 5, K4: 6 };
@@ -161,7 +161,7 @@ const dev = $('dev');
 const N = Math.min(innerWidth, document.documentElement.clientWidth) < 700, DW = N ? 520 : 1000, DH = N ? 976 : 610;   /* a phone: stacked, the keys in two rows */
 dev.style.width = DW + 'px'; dev.style.height = DH + 'px';
 function el(tag, cls, x, y, html) { const e = document.createElement(tag); if (cls) e.className = cls; e.style.left = x + 'px'; e.style.top = y + 'px'; if (html) e.innerHTML = html; dev.appendChild(e); return e; }
-{ const m = el('div', 'model', 0, 16, 'BUZZ BOX'); m.style.left = ''; }
+{ const m = el('div', 'model', 0, 16, 'GGGZZZ'); m.style.left = ''; }
 if (!N) el('div', 'brand', 440, 302, 'M-VAVE');
 const bezel = el('div', 'bezel', N ? 140 : 380, N ? 44 : 40);
 const canvas = document.createElement('canvas'); canvas.id = 'screen'; canvas.width = 240; canvas.height = 240;
@@ -376,7 +376,7 @@ class Fm1Node extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('buzzbox', Fm1Node);`;
+registerProcessor('gggzzz', Fm1Node);`;
 
 let ctx = null, post = null, booting = false;
 const queue = [];
@@ -451,7 +451,7 @@ async function power() {
     try {
       try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }))); }
       catch (e) { await ctx.audioWorklet.addModule('data:application/javascript;base64,' + btoa(WORKLET)); }
-      const node = new AudioWorkletNode(ctx, 'buzzbox', { numberOfInputs: 0, outputChannelCount: [2] });
+      const node = new AudioWorkletNode(ctx, 'gggzzz', { numberOfInputs: 0, outputChannelCount: [2] });
       node.port.onmessage = e => onEngine(e.data);
       node.connect(ctx.destination);
       node.port.postMessage(bootMessage());
@@ -480,8 +480,8 @@ async function power() {
 }
 /* the template itself (web/emulator.html), opened before tools/make_emulator.py put the firmware in */
 if (WASM_B64.charAt(0) === '{') {
-  msg('This is the template of the emulator page, with no firmware inside. Open "Buzz Box Emulator.html" instead (tools/build_web.sh makes it).', true);
-  offEl.innerHTML = '<div><strong>No firmware</strong>Open Buzz Box Emulator.html</div>';
+  msg('This is the template of the emulator page, with no firmware inside. Open "GGGZZZ Emulator.html" instead (tools/build_web.sh makes it).', true);
+  offEl.innerHTML = '<div><strong>No firmware</strong>Open GGGZZZ Emulator.html</div>';
 } else {
   offEl.addEventListener('click', power);
 }
@@ -534,7 +534,7 @@ $('saveBtn').addEventListener('click', () => {
     const size = 8 + 1 + parts.reduce((a, [, p]) => a + 5 + p.length, 0), out = new Uint8Array(size), dv = new DataView(out.buffer);
     out.set(head, 0); out[8] = parts.length; let o = 9;
     for (const [id, p] of parts) { out[o] = +id; dv.setUint32(o + 1, p.length, true); out.set(p, o + 5); o += 5 + p.length; }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out])); a.download = 'Buzz Box backup.buzzbak'; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out])); a.download = 'GGGZZZ backup.buzzbak'; a.click();
     msg('Backed up: your eight scenes and the settings.');
   };
   send({ type: 'dump' });
@@ -543,7 +543,7 @@ $('loadBtn').addEventListener('click', () => $('loadFile').click());
 $('loadFile').addEventListener('change', async () => {
   const f = $('loadFile').files[0]; if (!f) return;
   const b = new Uint8Array(await f.arrayBuffer());
-  if (new TextDecoder().decode(b.subarray(0, 8)) !== 'BUZZBAK1') { msg('That is not a Buzz Box backup.', true); return; }
+  if (new TextDecoder().decode(b.subarray(0, 8)) !== 'BUZZBAK1') { msg('That is not a GGGZZZ backup.', true); return; }
   const dv = new DataView(b.buffer); let o = 9;
   for (let i = 0; i < b[8]; i++) { const id = b[o], n = dv.getUint32(o + 1, true); store.set(KEYPFX + 'obj' + id, toB64(b.subarray(o + 5, o + 5 + n))); o += 5 + n; }
   msg('Restored. Reloading…'); setTimeout(() => location.reload(), 400);
