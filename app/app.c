@@ -1364,32 +1364,117 @@ static void draw_title(void)
     cv_blit(0, 0);
 }
 
-/* the 48: each oscillator a mark at its pitch (left low, right high), as tall as it is loud; a row a cluster */
-static void draw_field(uint32_t from, uint32_t rows)
+/* what oscillator i of drone n sounds, in cents from C0: with OCT, a MIDI note and the SUB keys, without the drift, so
+ * a key doesn't flicker. Halfway between two scenes it's wherever it really is */
+static int32_t sung_ct(uint32_t n, uint32_t i)
 {
-    uint32_t n, i;
-    cv_begin(240, rows * 15u, C_BLACK);
-    for (n = from; n < from + rows; n++) {
-        const int32_t y = (int32_t)(n - from) * 15, me = ui.page == PG_CLUSTER && (ui.all || n == ui.cl);
+    int32_t st;
+    if (eng.blend)
+        return (int32_t)((eng.ctl.oct[n * DRONE_OSCS + i] + eng.ctl.bend_oct + 14.0f) * 1200.0f + 0.5f) - 12000;
+    st = 48 + set.octave * 12 - (eng.punch[PUNCH_SUB2] ? 24 : eng.punch[PUNCH_SUB1] ? 12 : 0);
+    if (set.midi_mode != MIDI_POLY_LATCH)
+        st += eng.midi_st;
+    return osc_ct(&eng.edit[n], i) + st * 100;
+}
+/* and its key, 0 = C0. One that's about halfway to the next key belongs to the note it thickens, where the drone has it */
+static int32_t sung(uint32_t n, uint32_t i)
+{
+    const int32_t ct = sung_ct(n, i) + 12050, k = ct / 100 - 120, off = ct % 100 - 50, by = off > 25 ? k + 1 : off < -25 ? k - 1 : k;
+    uint32_t j;
+    for (j = 0; by != k && j < DRONE_OSCS; j++) {
+        const int32_t o = sung_ct(n, j) + 12050, d = o % 100 - 50;
+        if (o / 100 - 120 == by && d <= 25 && d >= -25)
+            return by;
+    }
+    return k;
+}
+
+/* the keyboard: eight octaves, C0 to B7, the higher four above. A key is filled with the colour of the drone sounding it;
+ * shared, it's in bands. The selected drone's keys are bright and whole, the others' darker. Over it, the eight drones
+ * (filled as far as they are loud) and the selected one's notes by name */
+#define KB_KEYS 96u
+static void draw_keyboard(void)
+{
+    static const uint8_t AT[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6}, UP[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+    const int one = ui.page == PG_CLUSTER && !ui.all;
+    uint8_t who[KB_KEYS];                        /* a bit for each drone */
+    uint32_t n, i, pass, seen = 0;
+    int32_t low = 0, high = 0, x, last = -1;
+    char t[8];
+    memset(who, 0, sizeof who);
+    cv_begin(240, 120, C_BLACK);
+    for (n = 0; n < DRONE_CLUSTERS; n++) {
+        const int me = ui.page == PG_CLUSTER && (ui.all || n == ui.cl);
         const float amp = eng.ctl.gate[n] + eng.ctl.swell[n] * 0.6f;
-        char t[4];
-        if (me)
-            cv_rect(0, y, 240, 14, C_LINE);
+        const int32_t h = clamp((int32_t)(amp * 13.0f + 0.5f), 0, 13);
+        x = 1 + (int32_t)n * 30;
+        cv_rect(x, 0, 28, 13, shade(HUE[n], eng.edit[n].on ? 5 : 2));
+        cv_rect(x, 13 - h, 28, h, HUE[n]);
         put_n(t, (int32_t)n + 1);
-        cv_text(5, y + 1, &FONT_T, t, eng.edit[n].on ? HUE[n] : C_DIM);
-        cv_rect(18, y + 7, 216, 1, shade(HUE[n], me ? 6 : 3));
-        if ((n & 1u) && eng.edit[n].xfm)
-            cv_text(226, y + 1, &FONT_T, "X", shade(HUE[n], 10));
+        cv_text(x + 12, 1, &FONT_T, t, h > 8 ? C_BLACK : eng.edit[n].on ? HUE[n] : C_GRAY);
+        if (me)
+            cv_rect(x, 14, 28, 2, C_WHITE);
         for (i = 0; i < DRONE_OSCS; i++) {
-            const uint32_t s = n * DRONE_OSCS + i;
-            const float lv = (eng.ctl.gl[s] + eng.ctl.gr[s]) * amp * 22.0f;
-            const int32_t x = 18 + (int32_t)((eng.ctl.oct[s] + eng.ctl.bend_oct + 7.0f) * 18.0f);
-            const int32_t h = 1 + clamp((int32_t)lv, 0, 6);
-            const int zoom = 0;
-            cv_rect(clamp(x, 18, 230), y + 7 - h, zoom ? 4 : 3, 2 * h + 1, zoom ? C_WHITE : lv > 0.4f ? HUE[n] : shade(HUE[n], 7));
+            const int32_t k = sung(n, i);
+            if (!eng.edit[n].osc[i].vol || (amp < 0.02f && !(one && me)))     /* (the selected one's show even while it's silent) */
+                continue;
+            if (k < 0)
+                low = 1;
+            else if (k >= (int32_t)KB_KEYS)
+                high = 1;
+            else
+                who[k] |= (uint8_t)(1u << n);
         }
     }
-    cv_blit(0, 30 + from * 15u);
+    /* by name, low to high: the selected drone's notes; for all of them, which of the twelve there are */
+    for (i = 0, x = 6; i < KB_KEYS; i++) {
+        const int32_t silent = one && eng.ctl.gate[ui.cl] + eng.ctl.swell[ui.cl] < 0.02f;
+        if (one ? !(who[i] >> ui.cl & 1u) : !who[i] || (seen >> i % 12u & 1u))
+            continue;
+        seen |= 1u << i % 12u;
+        put_name(t, ((int32_t)i - 48) * 100);
+        if (!one)
+            t[t[1] == '#' ? 2 : 1] = 0;
+        if (x + text_w(&FONT_B, t) > 236)
+            break;
+        x = cv_text(x, 16, &FONT_B, t, silent ? C_QUIET : one ? HUE[ui.cl] : C_WHITE) + 9;
+        last = (int32_t)i;
+    }
+    if (last < 0)
+        cv_text(6, 18, &FONT_T, "NO DRONE IS SOUNDING", C_QUIET);
+    for (pass = 0; pass < 2u; pass++)            /* the white keys, then the black ones over them */
+        for (i = 0; i < KB_KEYS; i++) {
+            const uint32_t in = i % 12u, m = who[i], mine = one && (m >> ui.cl & 1u);
+            const int32_t y = i < KB_KEYS / 2u ? 79 : 36, h = pass ? 23 : 40, w = pass ? 5 : 7;
+            uint32_t many = 0, at = 0;
+            if (UP[in] != pass)
+                continue;
+            x = 8 + (int32_t)((i / 12u % 4u) * 7u + AT[in]) * 8 + (pass ? 5 : 0);
+            if (pass)
+                cv_rect(x - 1, y, w + 2, h + 1, C_BLACK);
+            cv_rect(x, y, w, h, pass ? RGB(20, 20, 24) : RGB(58, 58, 66));
+            for (n = 0; n < DRONE_CLUSTERS; n++)
+                many += m >> n & 1u;
+            if (mine)
+                cv_rect(x, y, w, h, eng.ctl.gate[ui.cl] + eng.ctl.swell[ui.cl] < 0.02f ? shade(HUE[ui.cl], 7) : HUE[ui.cl]);
+            else
+                for (n = 0; n < DRONE_CLUSTERS; n++)
+                    if (m >> n & 1u) {           /* (bands: on a white key, below the black ones, where it's whole) */
+                        const int32_t from = pass || !at ? (pass ? h * (int32_t)at / (int32_t)many : 0) : h - 17 + 17 * (int32_t)at / (int32_t)many;
+                        const int32_t to = at + 1u == many ? h : pass ? h * (int32_t)(at + 1u) / (int32_t)many : h - 17 + 17 * (int32_t)(at + 1u) / (int32_t)many;
+                        cv_rect(x, y + from, w, to - from, one ? shade(HUE[n], 7) : HUE[n]);
+                        at++;
+                    }
+            if (!pass && !in) {                  /* each C has its octave's number */
+                put_n(t, (int32_t)(i / 12u));
+                cv_text(x + 1, y + h - 12, &FONT_T, t, m ? C_BLACK : C_GRAY);
+            }
+        }
+    if (low)                                     /* off the ends */
+        cv_text(1, 92, &FONT_T, "<", C_WHITE);
+    if (high)
+        cv_text(233, 49, &FONT_T, ">", C_WHITE);
+    cv_blit(0, 30);
 }
 
 /* OSC ZOOM: the six side by side. Each: its number, the note it plays, its wave as it is now, its level (the bar) and
@@ -1764,8 +1849,7 @@ void app_frame(void)
         } else if (ui.page == PG_CHORD) {
             draw_chord();
         } else {
-            draw_field(0, 4);
-            draw_field(4, 4);
+            draw_keyboard();
         }
         draw_scope();
     }
@@ -1806,6 +1890,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "chord")) *got = set.chord;
     else if (!strncmp(what, "note", 4)) *got = osc_ct(cl(), (uint32_t)(what[4] - '1') % 6u);
     else if (!strncmp(what, "loud", 4)) *got = (int)(eng.ctl.gate[(what[4] - '1') & 7] * 100.0f + 0.5f);
+    else if (!strncmp(what, "sung", 4)) *got = sung(ui.cl, (uint32_t)(what[4] - '1') % 6u);
     else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
     else if (!strcmp(what, "undos")) *got = hist_at;

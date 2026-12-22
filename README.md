@@ -4,7 +4,7 @@ A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](ht
 built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
 endorsed by M-VAVE. MPL-2.0.
 
-**Status: 0.9-dev. Not yet run on a real FM-1.**
+**Status: 0.10-dev. Not yet run on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the package.
 
