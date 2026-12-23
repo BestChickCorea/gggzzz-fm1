@@ -2704,7 +2704,9 @@ void app_frame(void)
 #include "remote.inc"
 
 #ifdef __wasm__
-__attribute__((used, visibility("default"))) int gz_page(void) { return ui.saving ? -1 : ui.page; }     /* the emulator's: what the keys are now */
+#pragma GCC visibility push(default)           /* (plat_host.c takes __attribute__ away) */
+int gz_page(void) { return ui.saving ? -1 : ui.page; }     /* the emulator's: what the keys are now */
+#pragma GCC visibility pop
 #endif
 int app_backup_playing(void) { return 0; }
 void app_backup_flush(void) { if (ui.set_at) settings_save(); }
