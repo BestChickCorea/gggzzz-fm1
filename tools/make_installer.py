@@ -151,6 +151,18 @@ def with_backup(html, bak):
     return one(html, "web/installer.html", "</body>", "<script>\n(() => {\n" + js + "\n})();\n</script>" + close + "</body>")
 
 
+def with_controls(html):
+    """the Controls tab (web/control): the page's whole width, its scripts one module of their own"""
+    ctl = ROOT / "web" / "control"
+    js = "\n".join(ms.strip_module(p.read_text(encoding="utf-8")) for p in (BASE / "web" / "fm1ports.js", ctl / "gz.js", ctl / "panel.js"))
+    js = one(js, "web/control/panel.js", "/*SNAP*/null", (ctl / "controls.json").read_text(encoding="utf-8").strip().replace("<", "\\u003c"))
+    html = one(html, "web/installer.html", "</style>\n</head>", (ctl / "panel.css").read_text(encoding="utf-8") + "</style>\n</head>")
+    html = one(html, "web/installer.html", "<body>\n", '<body>\n<nav class="tabs" role="tablist" aria-label="This page">'
+               '<button type="button" role="tab" id="tab-install" aria-selected="true">Install</button>'
+               '<button type="button" role="tab" id="tab-controls" aria-selected="false" aria-controls="gz">Controls</button></nav>\n')
+    return one(html, "web/installer.html", "</body>", '<div id="gz" role="tabpanel" aria-labelledby="tab-controls" hidden></div>\n<script type="module">\n' + js + "\n</script>\n</body>")
+
+
 def main():
     pkg = Path(sys.argv[1]) if len(sys.argv) > 1 else APP / "build" / "gggzzz.fwsc"
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "site"
@@ -212,6 +224,8 @@ def main():
 
     # the backup page, as tools/make_site.py makes backup/index.html, into the installer as its first section
     html = with_backup(html, ms.tool_pages(APP, conf, {"NAME": name})["backup/index.html"])
+
+    html = with_controls(html)
 
     out.mkdir(parents=True, exist_ok=True)
     (out / INSTALLER).write_text(html, encoding="utf-8")

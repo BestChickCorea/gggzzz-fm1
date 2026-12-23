@@ -9,6 +9,7 @@ cpu2_fallback = true           # a unit whose second core misreads carries on wi
 cpu2_stack = 4096
 o2 = ["dsp/drone_engine.c"]
 include = ["dsp"]
+emu = ["midi"]                 # the emulator takes the computer's messages too (remote.inc)
 words = "words.tsv"
 tagline = "a 48-oscillator drone synthesizer for the FM-1"
 repo = "https://github.com/BestChickCorea/gggzzz-fm1"

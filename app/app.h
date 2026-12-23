@@ -6,12 +6,13 @@
 
 #define APP_NAME "GGGZZZ"
 #ifndef APP_VERSION                      /* a release build passes its own (base/tools/build.py --release X.Y) */
-#define APP_VERSION "0.18-dev"
+#define APP_VERSION "0.19-dev"
 #endif
 #define APP_SPLASH_RGB RGB(255, 170, 40)
 #define APP_BLOCK 128u                   /* frames per audio block, 2.9 ms: DRONE_BLOCK */
 #define APP_TOUCH                        /* pressure from the keys (lib/touch.h) */
 #define APP_TICK                         /* app_tick, 1 kHz: the control step */
+#define APP_SYSEX                        /* app_sysex: the page and the MCP server (remote.inc) */
 #define APP_OVERLOAD                     /* app_overload: the render ran over 90 % */
 
 /* the store: the scenes, the settings, the panel's calibration, in flash (each a pair of sectors) */
@@ -39,6 +40,7 @@ void app_frame(void);
 void app_input_only(void);
 void app_say(const char *a, const char *b);
 void app_overload(void);
+int app_sysex(const uint8_t *p, uint32_t n);
 
 /* the host simulator's checks (host/plat_host.c "expect") */
 #define APP_HOST_EXPECT

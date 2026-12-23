@@ -1,0 +1,58 @@
+/* the Controls tab (web/control/panel.js), in the installer's colours */
+.tabs { max-width: 520px; margin: 0 auto; padding: 24px 16px 0; display: flex; gap: 8px; }
+.tabs button { background: none; color: var(--dim); border-radius: 0; padding: 8px 4px; margin-right: 16px; border-bottom: 3px solid transparent; }
+.tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
+body.gz-on > main, body.gz-on > footer { display: none; }
+body.gz-on .tabs { max-width: 1240px; }
+.tabs + main { padding-top: 32px; }
+#gz { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; --line: color-mix(in srgb, var(--dim) 28%, transparent); --well: color-mix(in srgb, var(--dim) 14%, transparent);
+  --c0: #ff6040; --c1: #ff9028; --c2: #e8b020; --c3: #8cc428; --c4: #30c07c; --c5: #28a8e0; --c6: #7088ff; --c7: #cc64e8; }
+#gz h1 { margin: 0 0 4px; }
+#gz h2 { font-size: 17px; margin: 0; }
+#gz p { margin: 0; }
+#gz button { font-size: 14px; padding: 6px 14px; }
+#gz button.plain[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+#gz select, #gz input[type=text] { font: inherit; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--dim); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
+.gz-top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.gz-top > div { flex: 1 1 320px; }
+.gz-link { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#gz-status { flex: 1 1 240px; min-height: 1.6em; font-size: 14px; }
+#gz-status.bad { color: var(--bad); }
+.gz-bar { position: sticky; top: 0; z-index: 3; background: var(--bg); border-block: 1px solid var(--line); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gz-bar .gap { flex: 1 1 0; }
+.gz-scenes { display: flex; flex-wrap: wrap; gap: 6px; }
+#gz .gz-scenes button { text-align: left; }
+.gz-sec { padding: 28px 0 0; }
+.gz-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin-bottom: 10px; }
+.gz-head p { color: var(--dim); font-size: 14px; }
+.gz-head label { font-size: 14px; display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.gz-scroll { overflow-x: auto; }
+.gz-grid { display: grid; gap: 3px; min-width: 760px; align-items: center; }
+.gz-grid .name { position: sticky; left: 0; z-index: 1; background: var(--bg); font-size: 14px; padding-right: 10px; align-self: stretch; display: flex; align-items: center; }
+.gz-grid .col { font-size: 13px; text-align: center; color: var(--dim); }
+.gz-grid .rule { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--dim); padding: 10px 0 2px; position: sticky; left: 0; }
+/* a control: the bar is its value, the text over it says it */
+.gz-c { position: relative; display: block; height: 28px; border-radius: 4px; overflow: hidden; background: var(--well); --k: var(--accent); }
+.gz-c input { appearance: none; -webkit-appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: ew-resize; touch-action: pan-y; border-radius: 4px;
+  background: linear-gradient(90deg, transparent var(--from, 0%), color-mix(in srgb, var(--k) 48%, transparent) var(--from, 0%) var(--to, 0%), transparent var(--to, 0%)); }
+.gz-c input::-webkit-slider-thumb { -webkit-appearance: none; width: 3px; height: 28px; background: linear-gradient(transparent 76%, var(--k) 76%); border: 0; border-radius: 0; }
+.gz-c input::-moz-range-thumb { width: 3px; height: 28px; background: linear-gradient(transparent 76%, var(--k) 76%); border: 0; border-radius: 0; }
+.gz-c input:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.gz-c output { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+#gz .gz-s { width: 100%; height: 28px; padding: 0 2px; font-size: 13px; border-color: var(--line); background: var(--well); border-radius: 4px; text-overflow: ellipsis; }
+.gz-s option { background: var(--bg); color: var(--fg); }
+.gz-none { text-align: center; color: var(--dim); font-size: 13px; }
+#gz .gz-on { width: 100%; padding: 3px 4px; font-size: 14px; border-radius: 4px; background: var(--well); color: var(--fg); position: relative; overflow: hidden; height: 34px; }
+#gz .gz-on[aria-pressed="true"] { background: var(--k); color: #17120a; font-weight: 600; }
+.gz-on i { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; transform-origin: left; transform: scaleX(0); background: currentColor; }
+.gz-grid .gz-now { background: var(--fg); color: var(--bg); border-radius: 4px; }
+.gz-acts { display: flex; gap: 8px; }
+.gz-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 28px 32px; }
+.gz-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 3px 8px; align-items: center; font-size: 14px; margin-bottom: 3px; }
+.gz-keys { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 8px; }
+#gz .gz-keys button { padding: 6px 0; font-size: 13px; border-radius: 4px; }
+.gz-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
+#gz[data-off] .gz-live { opacity: .72; }
+#gz dialog label { display: block; margin: 0 0 12px; }
+#gz dialog select, #gz dialog input { display: block; width: 100%; box-sizing: border-box; }
+@media (max-width: 600px) { .gz-bar { position: static; } #gz .gz-c, #gz .gz-c input, #gz .gz-s { height: 34px; } .gz-c input::-webkit-slider-thumb { height: 34px; } }

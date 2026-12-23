@@ -21,13 +21,15 @@ if out.exists():
 for name, folder in AT.items():
     page = (root / f"site/GGGZZZ {name}.html").read_text(encoding="utf-8")
     for other, there in AT.items():
-        page = page.replace(f'href="GGGZZZ {other}.html"', f'href="../{there}/"')
+        page = page.replace(f'href="GGGZZZ {other}.html"', f'href="../{there}/"').replace(f'href="GGGZZZ {other}.html#', f'href="../{there}/#')
     page = page.replace("open <b>GGGZZZ Installer.html</b> in", 'open <a href="../install/">the installer</a> in')
     page = page.replace("<h1>", '<p><a href="../">GGGZZZ home</a></p>\n<h1>', 1)
     (out / folder).mkdir(parents=True)
     (out / folder / "index.html").write_text(page, encoding="utf-8")
 (out / "firmware").mkdir()
 shutil.copy(root / "site/gggzzz.fwsc", out / "firmware" / pkg)
+(out / "claude").mkdir()
+shutil.copy(root / "site/GGGZZZ.mcpb", out / "claude" / "GGGZZZ.mcpb")
 (out / "img").mkdir()
 shutil.copy(root / "docs/img/screen-home.png", out / "img/screen.png")
 front = (root / "web/landing.html").read_text(encoding="utf-8")

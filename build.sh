@@ -41,6 +41,10 @@ cp app/build/gggzzz.fwsc "$OUT/"
 command -v emcc >/dev/null 2>&1 || PATH="$PWD/tools/wasi:$PATH"
 if python3 base/tools/build.py app --web >build/web.log 2>&1; then
     python3 tools/make_emulator.py app/build/emu/app.wasm "$OUT/GGGZZZ Emulator.html"
+    if command -v npm >/dev/null 2>&1; then          # the Claude desktop extension
+        node tools/gggzzz-mcp/make_mcpb.mjs build/mcpb docs/img/screen-home.png
+        (cd build/mcpb && npm install --omit=dev --no-audit --no-fund --silent && python3 -m zipfile -c "../GGGZZZ.mcpb" ./*) && mv build/GGGZZZ.mcpb "$OUT/"
+    fi
 else
     echo "build.sh: the emulator was not rebuilt (build/web.log says why). It needs Emscripten: brew install emscripten"
     echo "  Everything else is in $OUT. site/ still has the last emulator."

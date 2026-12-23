@@ -184,7 +184,7 @@ enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG
 static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES", "SWEEP", "SOLO", "RUNNER", "PROG"};
 static struct {
     uint32_t keys, btn, down_at[NKEYS];
-    uint32_t msg_until, set_at, held_at, loud_at, write_at, saves;
+    uint32_t msg_until, set_at, held_at, loud_at, panic_at, write_at, saves;
     uint8_t page, cl, osc, redraw, saving, scene, blended, dirty, hot, held_used, full;
     uint32_t pick_keys;                          /* keys that went down on a page where they pick, not play */
     uint32_t peek_at;                            /* a page button went down: held, its page goes when it's let go */
@@ -504,7 +504,7 @@ static void name_turn(uint32_t k, int32_t n)
 enum {
     P_NONE,
     P_ROOT, P_SPREAD, P_MORPH, P_XFM, P_FINE, P_WIDTH, P_VOL, P_RING, P_TABLE, P_WAVE_A, P_WAVE_B,
-    P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_LAST_DRONE = P_OUT,
+    P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_ON, P_LAST_DRONE = P_ON,
     P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_O_WAVE, P_RESET, P_LAST_OSC = P_RESET,
     P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO,
     P_REVERB, P_DECAY, P_SHIMMER, P_SHIM_KIND, P_TONE, 
@@ -512,11 +512,13 @@ enum {
     P_STEP, P_STEP_NOTE, P_SMOOTH, P_STEPS, P_EVERY,
     P_PR_CHORD, P_PR_ROOT, P_PR_STEPS, P_PR_EVERY, P_PR_GLIDE, P_PR_VOICING, P_LAST_SOUND = P_PR_VOICING,
     P_CHORD, P_VOICING, P_EACH, P_TUNING, P_AFTER, P_GLIDE, P_SNAP, P_LAST_CHORD = P_SNAP,
-    P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_LANE, P_SCALE, P_KEY, P_CHORDS_IN, NPARAMS
+    P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_LANE, P_SCALE, P_KEY, P_CHORDS_IN,
+    P_OCTAVE, P_SC_NOTES,                        /* (from a computer only: the panel has buttons and keys for them) */
+    NPARAMS
 };
 /* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
 enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DECAY, R_SPEED, R_SPCT, R_DEG, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
-       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_COUNT, R_SEMI };
+       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_COUNT, R_SEMI, R_ONOFF, R_OCT };
 typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
 static const param_t PARAM[NPARAMS] = {
     [P_NONE] = {"", 0, 0, R_LIST, 0},
@@ -530,6 +532,7 @@ static const param_t PARAM[NPARAMS] = {
     [P_M_LEVEL] = {"TO LEVEL", 0, 127, R_PCT, 1}, [P_M_PITCH] = {"TO PITCH", 0, 127, R_PCT, 1},
     [P_SHAPE] = {"SHAPE", 0, DRONE_SHAPES - 1, R_SHAPE, 1}, [P_COPY] = {"COPY FROM", 0, DRONE_CLUSTERS - 1, R_FROM, 1},
     [P_IN] = {"FADE IN", 0, DRONE_FADES - 1, R_FADE_IN, 1}, [P_OUT] = {"FADE OUT", 0, DRONE_FADES - 1, R_FADE_OUT, 1},
+    [P_ON] = {"ON", 0, 1, R_ONOFF, 1}, [P_OCTAVE] = {"OCTAVE", -2, 2, R_OCT, 1}, [P_SC_NOTES] = {"NOTES", 1, 4095, R_LIST, 1},
     [P_OFFSET] = {"OFFSET", -24, 24, R_ST, 1}, [P_O_FINE] = {"FINE", -50, 50, R_CT, 1}, [P_O_VOL] = {"VOLUME", 0, 127, R_PCT, 1},
     [P_O_PAN] = {"PAN", -64, 63, R_PAN, 1}, [P_O_WAVE] = {"WAVE", -1, DRONE_WAVES - 1, R_WAVE, 1}, [P_RESET] = {"RESET", 0, 1, R_RESET, 1},
     [P_CUTOFF] = {"CUTOFF", 0, 127, R_PCT, 1}, [P_RESO] = {"RESONANCE", 0, 127, R_PCT, 1}, [P_FOLD] = {"BUZZ FOLD", 0, 127, R_PCT, 1},
@@ -678,6 +681,9 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_PR_EVERY: return (int32_t)DRONE_PROG_AT(eng.prog.every);
     case P_PR_GLIDE: return eng.prog.glide;
     case P_PR_VOICING: return eng.prog.voicing;
+    case P_ON: return c->on;
+    case P_OCTAVE: return set.octave;
+    case P_SC_NOTES: return (int32_t)scale_notes();
     case P_REVERB: return eng.room.mix;
     case P_DECAY: return (int32_t)DRONE_DECAY_AT(eng.room.decay);
     case P_SHIMMER: return eng.room.shimmer;
@@ -776,6 +782,9 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_PR_EVERY: eng.prog.every = (uint8_t)(u + 1u); break;
     case P_PR_GLIDE: eng.prog.glide = u; break;
     case P_PR_VOICING: eng.prog.voicing = u; break;
+    case P_ON: c->on = u; break;
+    case P_OCTAVE: set.octave = (int8_t)v; break;
+    case P_SC_NOTES: set.custom = (uint16_t)v; set.scale = (uint8_t)(NSCALES - 1u); break;
     case P_REVERB: eng.room.mix = u; break;
     case P_DECAY: eng.room.decay = u; break;
     case P_SHIMMER: eng.room.shimmer = u; break;
@@ -855,6 +864,8 @@ static void param_text(uint32_t id, int32_t x, char *v)
     case R_SPCT: put(put_sgn(v, (x * 100 + (x < 0 ? -32 : 32)) / 64), "%"); break;
     case R_DEG: put_sgn(v, x); break;
     case R_NUM: put_n(v, x); break;
+    case R_ONOFF: put(v, x ? "ON" : "OFF"); break;
+    case R_OCT: put_sgn(v, x); break;
     case R_COUNT: if (x) put_n(v, x); else put(v, "OFF"); break;
     case R_SEMI: put_name(v, x * 100); break;
     case R_EVERY: put(put_n(v, 1 << x), x ? " STEPS" : " STEP"); break;
@@ -1074,22 +1085,13 @@ static void scene_save(uint32_t i)
 }
 
 #define SAVE_HOLD 700u                           /* ms: a scene's key held this long writes over it */
-static void scene_key(uint32_t i)                /* an upper white key went down */
+static void scene_go(uint32_t i, int half)       /* glide to it, or halfway from here */
 {
     char t[20];
-    uint32_t j, f;
-    if (ui.saving) {
-        ui.save_key = (uint8_t)(i + 1u);
-        ui.save_at = plat_ms();
-        ui.redraw = 1;
-        return;
-    }
-    for (j = 0; j < DRONE_SCENES; j++)
-        if (j != i && (ui.keys >> WHITE[8u + j] & 1u))
-            break;                               /* another scene key is held: halfway between the two */
+    uint32_t f;
     undo_mark();
     f = plat_lock();
-    if (j < DRONE_SCENES) {
+    if (half) {
         drone_scene_blend(&eng, &scenes[i]);
         ui.blended = (uint8_t)(i + 1u);
     } else {
@@ -1107,6 +1109,21 @@ static void scene_key(uint32_t i)                /* an upper white key went down
     }
     scene_name(t, i);
     app_say(ui.blended ? "HALFWAY TO" : "MORPHING TO", t);
+}
+
+static void scene_key(uint32_t i)                /* an upper white key went down */
+{
+    uint32_t j;
+    if (ui.saving) {
+        ui.save_key = (uint8_t)(i + 1u);
+        ui.save_at = plat_ms();
+        ui.redraw = 1;
+        return;
+    }
+    for (j = 0; j < DRONE_SCENES; j++)
+        if (j != i && (ui.keys >> WHITE[8u + j] & 1u))
+            break;                               /* another scene key is held: halfway between the two */
+    scene_go(i, j < DRONE_SCENES);
 }
 
 /* ---- the panel ---- */
@@ -2513,6 +2530,10 @@ void app_frame(void)
         ui.knob_hot = 0, ui.redraw = 1;
     if (eng.prog_hold && !(ui.keys & ui.pick_keys) && now - ui.prog_ms > 1500u)
         eng.prog_hold = 0;                       /* (nothing has been touched for a while: on it goes) */
+    if (ui.panic_at && now - ui.panic_at > 1200u) {
+        ui.panic_at = 0;
+        eng.punch[PUNCH_PANIC] = 0;
+    }
     if (ui.write_at && now - ui.write_at > 60u)
         scenes_write();
     if (!quiet())
@@ -2566,6 +2587,8 @@ void app_frame(void)
 }
 
 /* ----------------------------------------------------------------- backup --- */
+#include "remote.inc"
+
 int app_backup_playing(void) { return 0; }
 void app_backup_flush(void) { if (ui.set_at) settings_save(); }
 void app_backup_hold(int on) { backup_held = (uint8_t)(on != 0); }

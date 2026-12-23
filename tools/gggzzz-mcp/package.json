@@ -1,0 +1,11 @@
+{
+  "name": "gggzzz-mcp",
+  "version": "0.19.0",
+  "description": "An MCP server for an M-VAVE FM-1 running GGGZZZ: an assistant reads, plays and changes the drones by name, live over USB MIDI.",
+  "license": "MPL-2.0",
+  "type": "module",
+  "bin": { "gggzzz-mcp": "server.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "@julusian/midi": "^3.0.0" },
+  "scripts": { "test": "node test_mcp.mjs" }
+}

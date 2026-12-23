@@ -45,7 +45,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 </head>
 <body>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><ol><li><a href="#start">Quick start</a></li><li><a href="#idea">How it is built</a></li><li><a href="#keys">The keys</a></li><li><a href="#latch">Latch and hold</a></li><li><a href="#pages">The pages</a></li><li><a href="#chord">Chords</a></li><li><a href="#tables">The spread tables</a></li><li><a href="#scenes">Scenes and saving</a></li><li><a href="#undo">Undo</a></li><li><a href="#midi">MIDI</a></li><li><a href="#install">Install</a></li><li><a href="#trouble">If something goes wrong</a></li><li><a href="#specs">Specifications</a></li></ol></nav>
+<nav class="toc" aria-label="Contents"><ol><li><a href="#start">Quick start</a></li><li><a href="#idea">How it is built</a></li><li><a href="#keys">The keys</a></li><li><a href="#latch">Latch and hold</a></li><li><a href="#pages">The pages</a></li><li><a href="#chord">Chords</a></li><li><a href="#tables">The spread tables</a></li><li><a href="#scenes">Scenes and saving</a></li><li><a href="#undo">Undo</a></li><li><a href="#midi">MIDI</a></li><li><a href="#computer">From your computer</a></li><li><a href="#install">Install</a></li><li><a href="#trouble">If something goes wrong</a></li><li><a href="#specs">Specifications</a></li></ol></nav>
 <main>
 <h1>GGGZZZ Guide</h1>
 <p class="lede">A 48-oscillator drone synthesizer for the M-VAVE FM-1. Version {{VERSION}}, {{BUILD}}.</p>
@@ -135,8 +135,19 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <p>USB-C and the 3.5 mm TRS input (Type A) work at the same time.</p><div class="tw"><table><thead><tr><th>MIDI notes</th><th>What a note does</th></tr></thead><tbody><tr><td><b>Transpose</b></td><td>Moves every drone; C4 is as written. It stays after you let go</td></tr><tr><td><b>Poly Latch</b></td><td>Each note latches onto the next drone, up to eight. CC 123 clears them</td></tr><tr><td><b>Gated Pad</b></td><td>A held note brings in drones 5–8, over whatever is on, and they fade when you let go. The note also transposes. A drone you’ve turned on yourself stays on</td></tr></tbody></table></div>
 <div class="tw"><table><thead><tr><th>Message</th><th>What it moves</th></tr></thead><tbody><tr><td>Channel pressure</td><td>Swells the latched drones</td></tr><tr><td>CC 1</td><td>Swarm</td></tr><tr><td>CC 8</td><td>From the scene you’re in towards the other one</td></tr><tr><td>CC 70</td><td>Morph A–B, all drones</td></tr><tr><td>CC 71 / 74</td><td>Resonance / cutoff</td></tr><tr><td>CC 91 / 93 / 94</td><td>Reverb / chorus / echo</td></tr><tr><td>Clock, Start</td><td>The gaps follow it, on any channel</td></tr><tr><td>CC 120, 123</td><td>All drones off</td></tr></tbody></table></div>
 
+<h2 id="computer">From your computer</h2>
+<p>Plug the FM-1 into a computer and open the <a href="GGGZZZ Installer.html#controls">Controls</a> tab of the installer page in Chrome or Edge. Press <b>Connect the FM-1</b> and allow MIDI. Every control is there on one page, and you hear each one as you move it. Turn a knob on the FM-1 and the page follows.</p>
+<ul>
+<li>Press a drone’s number to start or stop it. Tick <b>Move all eight together</b> to change them all at once.</li>
+<li>The arrow keys move the control you last touched by one.</li>
+<li><b>Undo</b> takes back one whole move. It’s the same undo as on the FM-1.</li>
+<li>A sound is only kept when you press <b>Save</b> and choose a scene for it.</li>
+</ul>
+<h3>Let Claude play it</h3>
+<p>With the Claude desktop app, Claude can do all of that when you ask in words: “put a slow A minor under this”, “darker, and let it breathe”. <a href="https://bestchickcorea.github.io/gggzzz-fm1/claude/GGGZZZ.mcpb">Download GGGZZZ.mcpb</a>, double-click it and choose Install. Claude can’t hear the FM-1, so tell it how things sound. It only saves over a scene when you ask it to. On Windows, close the Controls page first: only one program can use the FM-1 there.</p>
+
 <h2 id="install">Install</h2>
-<div class="note">GGGZZZ runs on a real FM-1, on both cores: version 0.13 used 48 % of the time it has with all eight drones and its heaviest effects on. The reverb is newer than that and hasn’t been measured yet. It’s still a development version, so back up first.</div>
+<div class="note">GGGZZZ runs on a real FM-1, on both cores: version 0.17 used 53 % of the time it has with all eight drones, reverb and shimmer up. It’s still a development version, so back up first.</div>
 <ol>
 <li><b>Back up the whole flash</b> with <a href="https://github.com/jvitkauskas/m-flasher">M-Flasher</a>. The installer page can’t read the stock firmware out.</li>
 <li>If the FM-1 is on something older than V15, update it with M-VAVE’s updater first.</li>
