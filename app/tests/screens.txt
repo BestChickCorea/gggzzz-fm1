@@ -132,3 +132,24 @@ key 23 down
 wait 400
 shot screen-save.png
 key 23 up
+# the gaps and the sweep
+tap HOME
+wait 60
+tap ENV
+wait 60
+tap ENV
+wait 60
+turn K1 127 10
+wait 1500
+shot screen-gaps.png
+turn K1 -127 10
+wait 500
+tap LFO
+wait 60
+tap LFO
+wait 60
+tap LFO
+wait 60
+turn K2 40
+wait 2500
+shot screen-sweep.png

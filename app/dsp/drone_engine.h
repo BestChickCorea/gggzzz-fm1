@@ -143,6 +143,24 @@ typedef struct {
     uint8_t rsv[3];
 } room_t;
 
+/* What moves by the clock and by itself, over the whole sound. The gaps: the latched drones hold, and at each step some
+ * of them drop out (an arpeggio turned inside out). The sweep: one slow LFO into the filter, the fold and the vowel */
+enum { GAP_UP, GAP_DOWN, GAP_UP_DOWN, GAP_RANDOM, GAP_ODD_EVEN, GAP_PUMP, GAP_SOLO, DRONE_GAPS };
+typedef struct {
+    uint8_t gap;                            /* how far they drop: 0 off .. 127 to nothing */
+    uint8_t speed;                          /* 1 .. 127 = 12 .. 480 steps a minute, or with a MIDI clock 2 bars .. 1/16; 0 = never set */
+    uint8_t swell;                          /* 0 back at once .. 127 back over the step */
+    uint8_t len;                            /* how much of the step they're down, 1 .. 127; 0 = never set: half */
+    uint8_t kind;                           /* GAP_* */
+    uint8_t rate;                           /* the sweep: as motion_t.rate, 1 .. 127; 0 = never set */
+    uint8_t to[4];                          /* cutoff, resonance, fold, vowel: 0 .. 127 */
+    uint8_t shape;                          /* SHAPE_* */
+} moves_t;
+#define DRONE_MOVES 11u
+#define DRONE_SPEED_AT(v) ((v) ? (v) : 64u)
+#define DRONE_LEN_AT(v) ((v) ? (v) : 64u)
+#define DRONE_SWEEP_AT(v) ((v) ? (v) : 34u)
+
 /* How a cluster moves by itself: one slow LFO, and how far it reaches into four things. master_t.motion scales all
  * eight clusters' depths at once: 64 is as set. */
 enum { SHAPE_SINE, SHAPE_TRI, SHAPE_RAMP, SHAPE_SQUARE, SHAPE_RANDOM, DRONE_SHAPES };
@@ -167,7 +185,8 @@ typedef struct {
     cluster_t cluster[DRONE_CLUSTERS];
     motion_t motion[DRONE_CLUSTERS];
     room_t room;
-} drone_scene_t;                            /* 480 bytes */
+} drone_scene_t;                            /* 480 bytes: full. moves_t lies in the oscillators' spare bytes (osc[].rsv), a byte in each of
+                                             * the first eleven: nought in every scene before 0.15, and nought is off */
 
 /* ----------------------------------------- the hand-off: control to render --- */
 /* One oscillator's targets: all the audio side needs, already converted. */
@@ -323,6 +342,14 @@ typedef struct {                            /* the control step's own */
     float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS];
     uint32_t lfo[DRONE_CLUSTERS], spin;
     float lfo_v[DRONE_CLUSTERS], lfo_r[DRONE_CLUSTERS];     /* where each LFO is, -1 .. 1; its random place */
+    uint32_t step;                          /* the gaps' clock: which step, and how far into it */
+    float beat, dip, duck[DRONE_CLUSTERS], duck_in, duck_out;    /* how deep; each drone's, 0 .. 1; how fast it goes and comes */
+    uint32_t down;                          /* a bit for each drone that's dropped now */
+    uint32_t ticks, clk_age;                /* a MIDI clock's, and control steps since the last */
+    float clk_per;                          /* control steps between two of them */
+    uint8_t clk_on;
+    uint32_t sweep[4];                      /* the sweep's four phases */
+    float sweep_v[4], sweep_r[4];
     float room[4];                          /* the reverb's mix, decay, shimmer and tone, on their way */
     uint32_t hush;                          /* after PANIC: control steps the reverb is let out quickly */
     float master[8], extra[2], punch[DRONE_PUNCHES], blend, bend_oct;
@@ -336,11 +363,13 @@ typedef struct {
     master_t master;
     extra_t extra;
     room_t room;
+    moves_t moves;
     motion_t motion[DRONE_CLUSTERS];
     cluster_t other[DRONE_CLUSTERS];        /* what `blend` leans towards (two scene keys held, CC 8) */
     master_t other_master;
     extra_t other_extra;
     room_t other_room;
+    moves_t other_moves;
     motion_t other_motion[DRONE_CLUSTERS];
     uint8_t blend;                          /* 0 edit .. 127 other */
     uint8_t touch[DRONE_CLUSTERS];          /* touchplates: 0 up, 1 .. 127 how hard */
@@ -399,6 +428,12 @@ float drone_echo_ms(uint32_t v);
 #define DRONE_TONE_AT(v) ((v) ? (v) : 64u)
 float drone_decay_s(uint32_t v);
 const char *drone_shim_name(uint32_t kind);
+void drone_clock(drone_t *d, uint32_t st);      /* MIDI 0xF8 clock, 0xFA start, 0xFB continue, 0xFC stop: from the control step's interrupt */
+uint32_t drone_gap_down(uint32_t kind, uint32_t step, uint32_t n);      /* of n drones, a bit for each that's down in a step */
+float drone_gap_level(const drone_t *d, uint32_t n);     /* what the gaps leave of a drone now, 0 .. 1 */
+float drone_steps_min(uint32_t speed);
+const char *drone_gap_name(uint32_t kind);
+const char *drone_div_name(uint32_t speed);     /* the step, by a MIDI clock */
 #define DRONE_ECHO_AT(v) ((v) ? (v) : 96u)      /* where the knob is when nothing was ever set */
 void drone_glide(drone_t *d, float seconds);    /* what changes next is slewed over this long, as a scene is */
 float drone_rate_hz(uint32_t rate);
@@ -420,6 +455,7 @@ const char *drone_spread_name(uint32_t t);
 /* ------------------------------------------------------------ layout checks --- */
 _Static_assert(sizeof(osc_param_t) == 6, "osc_param_t");
 _Static_assert(sizeof(cluster_t) == 48, "cluster_t: stored in flash");
+_Static_assert(sizeof(moves_t) == DRONE_MOVES, "moves_t: spread over spare bytes in a scene");
 _Static_assert(sizeof(drone_scene_t) == 480, "drone_scene_t: stored in flash");
 _Static_assert(sizeof(drone_scene_t) * DRONE_SCENES <= 3840, "the scenes: one fm1-base store object");
 _Static_assert(sizeof(osc_target_t) == 12, "osc_target_t");

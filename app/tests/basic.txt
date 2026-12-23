@@ -348,6 +348,11 @@ tap LFO
 wait 60
 expect page 4
 expect second 1
+# (MOTION has a third: the sweep)
+tap LFO
+wait 60
+expect page 8
+expect second 0
 tap LFO
 wait 60
 expect page 4
@@ -387,7 +392,7 @@ expect second 0
 tap ENV
 wait 60
 expect page 7
-expect second 0
+expect second 1
 tap ENV
 wait 60
 expect page 7
@@ -1155,3 +1160,53 @@ wait 2000
 expect peakhz 129
 tap OCT+
 wait 60
+# the gaps and the sweep: set, undone, saved in a scene and back
+tap HOME
+wait 60
+tap ENV
+wait 60
+tap ENV
+wait 60
+turn K1 127 10
+wait 1000
+turn PRESET 5
+wait 1000
+expect gap 127
+expect pattern 5
+tap LFO
+wait 60
+tap LFO
+wait 60
+tap LFO
+wait 60
+expect page 8
+turn K2 20
+wait 1000
+expect tocut 46
+tap REC
+wait 60
+expect tocut 26
+press REC
+wait 800
+release REC
+wait 60
+expect tocut 46
+tap SAVE
+wait 60
+key 26 down 100 0
+wait 1000
+key 26 up
+wait 500
+key 14 down 100 0
+wait 60
+key 14 up
+wait 3000
+expect gap 0
+expect tocut 26
+key 26 down 100 0
+wait 60
+key 26 up
+wait 3000
+expect gap 127
+expect pattern 5
+expect tocut 46

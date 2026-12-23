@@ -6,7 +6,7 @@
 
 #define APP_NAME "GGGZZZ"
 #ifndef APP_VERSION                      /* a release build passes its own (base/tools/build.py --release X.Y) */
-#define APP_VERSION "0.14-dev"
+#define APP_VERSION "0.15-dev"
 #endif
 #define APP_SPLASH_RGB RGB(255, 170, 40)
 #define APP_BLOCK 128u                   /* frames per audio block, 2.9 ms: DRONE_BLOCK */
