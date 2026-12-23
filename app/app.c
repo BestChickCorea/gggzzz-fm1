@@ -201,13 +201,13 @@ static struct {
     uint8_t peek_b, peek_from, turned;           /* (turned: a knob moved while it was held) */
     uint8_t all, osc_all;                        /* SELECT past 8 (or past 6 in OSC ZOOM): every one of them */
     uint8_t all_was;                             /* the selection before CHORD, which keeps its own */
-    uint8_t save_key, copy_from;
+    uint8_t save_key, copy_from, edit_id;
     uint8_t pstep, pstep_all, prog_went, progs_new;      /* PROG: as RUNNER's; a key has set the step SELECT is on */
     uint32_t prog_ms;                            /* when it was last edited: it stays on that step a moment */
     uint8_t step, step_all, lane;                /* RUNNER: the step SELECT is on, or all of them; which lane */
     uint8_t spread_was[DRONE_CLUSTERS];          /* each drone's spread before a chord went into it */
     uint8_t chord_went;                          /* AFTER KEY = NEXT: a key has put its chord in the selected drone */
-    uint32_t save_at, enc_at[2 + 4];
+    uint32_t save_at, edit_at, enc_at[2 + 4];     /* edit: the last turn of a knob, and which */
     uint8_t latch, latch_used, solo_lock, pick_solo;     /* ARP: every punch-in latches; used while held */
     uint8_t second, peek_second;                 /* the page's second page is up */
     int8_t chord_note;                           /* the chord over all eight: its root, semitones from C4; -128 none yet */
@@ -415,6 +415,11 @@ int app_expect(const char *what, int *got)
         drone_scene_recall(&eng, &kept, 0.3f);
         eng.prog = kept_prog;
         *got = 1;
+    } else if (!strcmp(what, "was_same")) {      /* as at "keep"? */
+        static drone_scene_t now;
+        memset(&now, 0, sizeof now);
+        drone_scene_capture(&eng, &now);
+        *got = !memcmp(&now, &kept, sizeof now) && !memcmp(&eng.prog, &kept_prog, sizeof kept_prog);
     } else if (!strcmp(what, "page")) *got = ui.page;
     else if (!strcmp(what, "cluster")) *got = ui.cl + 1;
     else if (!strcmp(what, "osc")) *got = ui.osc + 1;

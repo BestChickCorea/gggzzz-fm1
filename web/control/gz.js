@@ -9,7 +9,7 @@ export const SCOPES = ['one', 'drone', 'oscillator', 'step', 'chord'];
 const A = [1, 8, 8, 1, 1], B = [1, 1, 6, 8, 8];
 const HEAD = [0xF0, 0x7D, 0x47, 0x5A];
 const CMD = { hello: 1, describe: 2, dump: 3, set: 4, state: 5, act: 6, names: 7, text: 8 };
-export const ACT = { scene: 1, save: 2, panic: 5, punch: 6, mutate: 7, chord: 8, snap: 9, copy: 10, reset: 11, solo: 12, strike: 13 };
+export const ACT = { scene: 1, save: 2, undo: 3, redo: 4, panic: 5, punch: 6, mutate: 7, chord: 8, snap: 9, copy: 10, reset: 11, solo: 12, strike: 13 };
 export const PUNCHES = ['Cross-FM', 'Ring', '-1 Oct', '-2 Oct', 'Swarm', 'Filter', 'Freeze', 'Spin', 'Sag'];
 export const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const two = v => [(v >> 7) & 127, v & 127], val = v => two(v + 8192), num = (d, i) => (d[i] << 7) | d[i + 1];
@@ -154,19 +154,19 @@ export class Gz {
     }
     return this.values;
   }
-  /* [{ c, a, b, value }] . Resolves to what they became */
-  async set(list) {
+  /* [{ c, a, b, value }] : one step for undo, unless step is false (a drag going on). Resolves to what they became */
+  async set(list, step = true) {
     const out = [];
     for (let k = 0; k < list.length; k += 40) {
       const part = list.slice(k, k + 40);
-      const d = await this.ask(CMD.set, [0, ...part.flatMap(s => [...two(s.c.i), s.a || 0, s.b || 0, ...val(s.value)])]);
+      const d = await this.ask(CMD.set, [step && !k ? 1 : 0, ...part.flatMap(s => [...two(s.c.i), s.a || 0, s.b || 0, ...val(s.value)])]);
       part.forEach((s, j) => { const v = num(d, 2 * j) - 8192; this.values[this.where(s.c, s.a || 0, s.b || 0)] = v; out.push(v); });
     }
     return out;
   }
   async state() {
     const d = await this.ask(CMD.state);
-    return { hash: d.slice(0, 4).join('.'), scene: d[4], dirty: !!(d[5] & 1), twoCores: !!(d[5] & 8), midiClock: !!(d[5] & 16),
+    return { hash: d.slice(0, 4).join('.'), scene: d[4], dirty: !!(d[5] & 1), canUndo: !!(d[5] & 2), canRedo: !!(d[5] & 4), twoCores: !!(d[5] & 8), midiClock: !!(d[5] & 16),
       saving: !!(d[5] & 32), halfway: !!(d[5] & 64), load: d[6], light: d[7], step: d[8], beat: d[9] / 127, run: d[10], prog: d[11], solo: d[12], punch: num(d, 13), levels: d.slice(15, 23).map(v => v / 127), hitAt: d.slice(23, 31) };
   }
   async act(name, ...args) {

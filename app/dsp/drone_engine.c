@@ -316,11 +316,22 @@ static void sung(drone_t *d, uint32_t n)
         s->ct[n * DRONE_OSCS + i] = (int16_t)drone_prog_ct(d, n, i, 0);
 }
 
+/* nothing of a drone is heard: not itself, not its strike's end or a finger, and not through the next one's cross-FM or ring */
+static int resting(const drone_t *d, uint32_t n)
+{
+    const drone_ctl_t *c = &d->ctl;
+    if (c->gate[n] > 0.0f || c->env[n] > 0.0f || c->swell[n] > 0.0f)
+        return 0;
+    return (n & 1u) || !(c->gate[n + 1u] > 0.0f || c->env[n + 1u] > 0.0f || c->swell[n + 1u] > 0.0f)
+        || !(c->pm[n + 1u] > 0.001f || c->ring[n + 1u] > 0.001f || c->punch[PUNCH_XFM] > 0.0f || d->touch_dest == TOUCH_XFM);
+}
+
 static void control_cluster(drone_t *d, uint32_t n)
 {
     drone_ctl_t *c = &d->ctl;
     const cluster_t *a = &d->edit[n], *b = &d->other[n], *w;
-    const float x = c->blend, k = d->morph_steps ? d->morph_k : 0.10f;
+    const int rest = resting(d, n);                         /* silent: what it's set to is where it is. It never slides in */
+    const float x = c->blend, k = rest ? 1.0f : d->morph_steps ? d->morph_k : 0.10f;
     const float spread = c->master[5] * (127.0f / 64.0f), swarm = c->punch[PUNCH_SWARM];
     float v, lfo, to_morph, to_pan, to_level, to_pitch, amp, gate, sw, m, pm, bend = c->bend_oct;
     uint32_t i;
@@ -453,7 +464,7 @@ static void control_cluster(drone_t *d, uint32_t n)
         r = vol * (0.7071f + 0.5f * pan - 0.2071f * pan * pan);
         if (d->prog.steps && d->lead != n + 1u) {
             oct = (float)(c->sung.ct[s] + (d->prog.each ? (int32_t)(oct * 1200.0f + 60000.5f) - 60000 : 0)) * (1.0f / 1200.0f);
-            c->oct[s] += (oct - c->oct[s]) * c->prog_k;
+            c->oct[s] += (oct - c->oct[s]) * (rest ? 1.0f : c->prog_k);
         } else
             c->oct[s] += (oct - c->oct[s]) * k;
         {   /* the runner's pitch lane: so many notes of the scale from where this one is, so chords stay chords of the scale */
@@ -462,7 +473,7 @@ static void control_cluster(drone_t *d, uint32_t n)
                 const int32_t st = semis((int32_t)(oct * 1200.0f + 60000.5f) - 60000);
                 to = (float)(drone_walk(d, st, walk) - st) * (1.0f / 12.0f);
             }
-            c->run_at[s] += (to - c->run_at[s]) * c->run_k;
+            c->run_at[s] += (to - c->run_at[s]) * (rest ? 1.0f : c->run_k);
         }
         c->gl[s] += (l - c->gl[s]) * k;
         c->gr[s] += (r - c->gr[s]) * k;
@@ -729,6 +740,8 @@ DRONE_RAM_CODE void drone_render_pairs(drone_t *d, uint32_t first, uint32_t last
         for (q = 0; q < DRONE_OSCS; q++) {
             osc_t *o = &d->osc[n * DRONE_OSCS + q];
             const osc_target_t *t = &f->osc[n * DRONE_OSCS + q];
+            if (!(o->gl | o->gr) && mod != MOD_BUS)         /* from silence: on its note at once, not in 3 ms */
+                o->inc = t->inc;
             const int32_t lt = (int32_t)t->gl << 16, rt = (int32_t)t->gr << 16, dinc = (int32_t)(t->inc - o->inc) >> DRONE_BLOCK_LOG2;
             const int silent = !(lt | rt | o->gl | o->gr);
             const int change = (t->wave_a != o->wave_a) | (t->wave_b != o->wave_b) | (t->mip != o->mip);
@@ -1614,11 +1627,20 @@ void drone_mutate(drone_t *d)
 {
     static const int8_t TO[8] = {-12, -5, 0, 0, 3, 4, 7, 12};
     static uint32_t r = 0x1234567u;
-    r = r * 1664525u + 1013904223u + d->ctl.seq;
-    {
-        cluster_t *c = &d->edit[(r >> 13) % DRONE_CLUSTERS];
-        const int32_t root = semis(c->root_ct);
-        c->osc[1u + (r >> 21) % (DRONE_OSCS - 1u)].offset_st = (int8_t)(drone_snap(d, root + TO[(r >> 27) & 7u]) - root);
+    uint32_t tries, any = 0;
+    for (tries = 0; tries < DRONE_CLUSTERS; tries++)
+        any |= d->edit[tries].on;
+    for (tries = 0; tries < 64u; tries++) {                 /* (of a drone that sounds, and not to the note it has: it's to be heard) */
+        r = r * 1664525u + 1013904223u + d->ctl.seq;
+        {
+            cluster_t *c = &d->edit[(r >> 13) % DRONE_CLUSTERS];
+            osc_param_t *o = &c->osc[1u + (r >> 21) % (DRONE_OSCS - 1u)];
+            const int32_t root = semis(c->root_ct), st = drone_snap(d, root + TO[(r >> 27) & 7u]) - root;
+            if (st != o->offset_st && (c->on || !any)) {
+                o->offset_st = (int8_t)st;
+                return;
+            }
+        }
     }
 }
 

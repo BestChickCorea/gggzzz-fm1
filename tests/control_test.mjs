@@ -57,7 +57,13 @@ await gz.set([{ c: c('reverb.mix'), value: 10 }]);
 const h0 = (await gz.state()).hash;
 await gz.set([{ c: c('reverb.mix'), value: 90 }]); yes('the hash follows a change', (await gz.state()).hash !== h0);
 await gz.set([{ c: c('reverb.mix'), value: 10 }]); is('and back', (await gz.state()).hash, h0);
-await gz.ask(6, [3]).then(d => is('undo is gone, and said so', d[1], 2));
+/* undo: one change, there and back */
+await gz.set([{ c: c('reverb.mix'), value: 90 }, { c: c('reverb.tone'), value: 20 }]); yes('can undo', (await gz.state()).canUndo);
+await gz.act('undo'); await gz.read(); is('undo takes the whole change back', gz.get('reverb.mix'), 10); is('and the state is as it was', (await gz.state()).hash, h0);
+yes('then can redo, not undo', (await gz.state()).canRedo && !(await gz.state()).canUndo);
+await gz.act('undo'); await gz.read(); is('(undo again does nothing)', gz.get('reverb.mix'), 10);
+await gz.act('redo'); await gz.read(); is('redo', gz.get('reverb.mix'), 90);
+await gz.set([{ c: c('reverb.mix'), value: 30 }]); await gz.set([{ c: c('reverb.mix'), value: 50 }], false); await gz.act('undo'); await gz.read(); is('a drag is one change', gz.get('reverb.mix'), 90);
 
 /* scenes */
 is('scene names', (await gz.scenes()).length, 8);

@@ -773,7 +773,7 @@ wait 20
 expect on 0
 tap HOME
 wait 60
-# REC does nothing; what sounds goes on
+# REC: the last change taken back, and again: made again. A turn is one change; what sounds goes on
 turn SELECT -9
 wait 1000
 turn K1 -60
@@ -786,8 +786,28 @@ turn K1 4
 wait 1000
 expect root -3900
 tap REC
-wait 700
+wait 60
+expect root -4800
+tap REC
+wait 60
 expect root -3900
+tap REC
+wait 60
+expect root -4800
+# a new change, and it's that one
+turn K1 2
+wait 1000
+expect root -4600
+tap REC
+wait 60
+expect root -4800
+# a turn against the end changes nothing: REC goes to the change before it, here the one undone
+turn K1 -5
+wait 1000
+expect root -4800
+tap REC
+wait 60
+expect root -4600
 expect back 1
 wait 60
 expect root -4800
@@ -1603,3 +1623,51 @@ wait 3500
 expect strike1 127
 expect hits1 5
 expect hits8 128
+# REC and a scene: the sound that was there and the drones that sounded, then the scene again
+midi B0 7B 00
+wait 4000
+expect on 0
+tap HOME
+wait 60
+key 0 down 100 0
+wait 60
+key 0 up
+wait 200
+turn SELECT -9
+wait 500
+turn K1 -1
+wait 1000
+expect on 1
+expect keep 1
+key 16 down 100 0
+wait 60
+key 16 up
+wait 300
+expect scene 2
+tap REC
+wait 300
+expect scene 6
+expect on 1
+expect was_same 1
+tap REC
+wait 300
+expect scene 2
+tap REC
+wait 300
+expect on 1
+expect was_same 1
+# mutate, back, and again
+expect keep 1
+key 22 down
+wait 60
+key 22 up
+wait 100
+tap REC
+wait 100
+expect was_same 1
+tap REC
+wait 100
+expect was_same 0
+tap REC
+wait 100
+expect was_same 1

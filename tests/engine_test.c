@@ -201,6 +201,14 @@ int main(int argc, char **argv)
       { uint32_t st = d.ctl.step; int bad = 0, l; static const int L[3] = {5, 6, 8}; memset(d.ctl.env, 0, sizeof d.ctl.env); while (d.ctl.step < 240) { drone_control_tick(&d); for (j = 0; j < 3; j++) { l = d.ctl.env[j] == 1.0f; if (l && !was[j]) n[j]++, bad += d.ctl.step % L[j]; was[j] = l; } st = d.ctl.step; } (void)st; sprintf(b, "loops of 5, of 3 twice as slow, and of 8: struck %d, %d and %d times in 120 steps, %d off the beat", n[0], n[1], n[2], bad); ok(abs(n[0] - 24) < 2 && abs(n[1] - 20) < 2 && abs(n[2] - 15) < 2 && !bad, b); }
       { int even = 1; d.moves.speed = 1; drone_glide(&d, 0); d.ctl.env[0] = 0; for (k = 0; k < 3000; k++) drone_control_tick(&d); d.ctl.env[0] = 0; even = fabs(drone_struck(&d, 0) - (1 - d.ctl.dep[0])) < 0.01; ok(even && drone_struck(&d, 4) == 0, "at half, half of the drone holds between"); }
     }
+    /* a drone that comes from silence starts on its note; one that sounds glides there as long as it's told */
+    { double off[3]; int k; for (k = 0; k < 3; k++) { memset(&d, 0, sizeof d); drone_init(&d, &md); drone_scene_factory(0, &s); memset(s.motion, 0, sizeof s.motion); s.master.drift = 0;
+        for (j = 0; j < 8; j++) { s.cluster[j].on = 0; s.cluster[j].spread = 0; s.cluster[j].root_ct = -2400; s.cluster[j].xfm = s.cluster[j].ring = 0; } if (k) s.cluster[4].on = 1; if (k == 2) s.cluster[5].on = 1, s.cluster[4].on = 0, s.cluster[5].xfm = 80;
+        drone_scene_recall(&d, &s, 0); memset(&d.moves, 0, sizeof d.moves); run(&d, 4, 0, 0, 0);
+        d.edit[4].root_ct = 700; d.edit[4].on = 1; drone_glide(&d, 5); run(&d, 0.02, 0, 0, 0);
+        off[k] = 1200 * log2(d.osc[24].inc * (double)DRONE_SR / 4294967296.0 / 261.625565) - 700; }
+      sprintf(b, "switched on with a new note, on it at once (%.1f cents off); sounding, or heard through the next one, it glides (%.0f, %.0f)", off[0], off[1], off[2]); ok(fabs(off[0]) < 3 && off[1] < -2000 && off[2] < -2000, b); }
+
     /* the echo's time, by an impulse of sound: the first repeat's place */
     for (i = 0; i < 3; i++) { static const int V[3] = {40, 0, 127}; static float x[2 * 45000]; long k, at = 0; double top = 0; drone_init(&d, &md); d.extra.echo = V[i]; d.master.space = 100; d.master.cutoff = 127; run(&d, 2, 0, 0, 0);
         d.mem->echo.side[0][d.fx.wr] = 20000; d.fx.wr = (d.fx.wr + 1) & (DRONE_DELAY - 1); run(&d, 0.8, x, 0, 0); for (k = 0; k < 35000; k++) if (fabs(x[2 * k]) > top) { top = fabs(x[2 * k]); at = k; }

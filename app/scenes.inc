@@ -34,6 +34,7 @@ static void scene_save(uint32_t i)
         ui.progs_new = 1;                        /* (written only when there's a new one: the pause is shorter) */
     }
     ui.saving = ui.dirty = 0;
+    was[0].dirty = was[1].dirty = 1;             /* (what was isn't what's saved any more) */
     set.scene = ui.scene = (uint8_t)i;
     hush = 1;
     ui.write_at = plat_ms() | 1u;
@@ -44,6 +45,7 @@ static void scene_go(uint32_t i, int half)       /* glide to it, or halfway from
 {
     char t[20];
     uint32_t f;
+    undo_mark(1);
     f = plat_lock();
     if (half) {
         drone_scene_blend(&eng, &scenes[i]);
@@ -72,6 +74,7 @@ static void step_key(uint32_t i)
     const int on = !(s->steps[ui.cl] >> i & 1u);
     char t[8];
     uint32_t n;
+    undo_mark(0);
     for (n = 0; n < DRONE_CLUSTERS; n++) {
         if (!ui.all && n != ui.cl)
             continue;

@@ -9,6 +9,7 @@ static void zoom_note(uint32_t k)
     const int32_t note = drone_snap(&eng, (int32_t)k - 7) * 100;     /* key 0 is F3 */
     cluster_t *c = cl();
     char t[12];
+    undo_mark(0);
     if (ui.osc_all)
         c->root_ct = (int16_t)note;
     else {
@@ -39,6 +40,7 @@ static void chord_key(uint32_t k)
     if (one_drone() && then_next() && ui.chord_went)     /* the last key's chord is in; this one's goes to the next drone */
         ui.cl = (uint8_t)((ui.cl + 1u) % DRONE_CLUSTERS);
     ui.chord_went = 1;
+    undo_mark(0);
     if (!one_drone())
         ui.chord_note = (int8_t)root;
     chord_play(root, 1);
@@ -53,6 +55,7 @@ static void chord_key(uint32_t k)
 static void prog_key(uint32_t k)
 {
     char t[24], *p;
+    undo_mark(0);
     if (ui.prog_went && !ui.pstep_all)
         ui.pstep = (uint8_t)((ui.pstep + 1u) & 7u);
     ui.pstep_all = 0;
@@ -221,6 +224,7 @@ static void key_change(uint32_t k, int down, uint32_t now)
             ui.punch_on |= (uint16_t)(1u << i);
             ui.latch_used = 1;
         } else if (i == PUNCH_MUTATE) {
+            undo_mark(0);
             drone_mutate(&eng);
             ui.dirty = 1;
         } else if (i == PUNCH_PANIC) {
@@ -412,7 +416,7 @@ static void button(uint32_t b)
     case B_SEQ: page_button(PG_CHORD); break;
     case B_ENV: page_button(PG_FADE); break;
     case B_GLO: page_button(PG_SETUP); break;
-    case B_REC: return;                          /* (does nothing) */
+    case B_REC: undo_go(); return;               /* the last change, there and back */
     case B_SAVE:
         ui.saving ^= 1u;
         ui.redraw = 1;
@@ -506,7 +510,7 @@ static void lights(void)
     uint32_t i, k = 0, dk = 0, b = 1u << PB[ui.page];
     const uint32_t blink = plat_ms() >> 8 & 1u, db = 1u << B_HOME | 1u << B_EDIT | 1u << B_PLAY | 1u << B_FX | 1u << B_LFO
                    | 1u << B_GLO | 1u << B_SAVE | 1u << B_SEQ | 1u << B_ARP | 1u << B_SEL
-                   | 1u << B_ENV;
+                   | 1u << B_ENV | (was_n ? 1u << B_REC : 0u);
     if (ui.saving && blink)
         b |= 1u << B_SAVE;
     if (ui.page == PG_PROG ? ui.pstep_all : ui.page == PG_RUN ? ui.step_all : ui.page == PG_ZOOM ? ui.osc_all : ui.all)

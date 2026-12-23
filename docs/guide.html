@@ -45,7 +45,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 </head>
 <body>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><ol><li><a href="#start">Quick start</a></li><li><a href="#idea">How it is built</a></li><li><a href="#keys">The keys</a></li><li><a href="#latch">Latch and hold</a></li><li><a href="#pages">The pages</a></li><li><a href="#chord">Chords</a></li><li><a href="#tables">The spread tables</a></li><li><a href="#scenes">Scenes and saving</a></li><li><a href="#midi">MIDI</a></li><li><a href="#computer">From your computer</a></li><li><a href="#install">Install</a></li><li><a href="#trouble">If something goes wrong</a></li><li><a href="#specs">Specifications</a></li></ol></nav>
+<nav class="toc" aria-label="Contents"><ol><li><a href="#start">Quick start</a></li><li><a href="#idea">How it is built</a></li><li><a href="#keys">The keys</a></li><li><a href="#latch">Latch and hold</a></li><li><a href="#pages">The pages</a></li><li><a href="#chord">Chords</a></li><li><a href="#tables">The spread tables</a></li><li><a href="#scenes">Scenes and saving</a></li><li><a href="#undo">Undo</a></li><li><a href="#midi">MIDI</a></li><li><a href="#computer">From your computer</a></li><li><a href="#install">Install</a></li><li><a href="#trouble">If something goes wrong</a></li><li><a href="#specs">Specifications</a></li></ol></nav>
 <main>
 <h1>GGGZZZ Guide</h1>
 <p class="lede">A 48-oscillator drone synthesizer for the M-VAVE FM-1. Version {{VERSION}}, {{BUILD}}.</p>
@@ -56,7 +56,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <li>Try it first in the <a href="GGGZZZ Emulator.html">emulator</a>: it runs the same firmware code in your browser. Tap the screen to turn it on.</li>
 <li><b>Tap the first white key.</b> Drone 1 fades in and stays. Tap the next few: each adds a layer. Tap one again and it fades out.</li>
 <li><b>Hold</b> a white key instead of tapping: it swells, and swells more as you press harder.</li>
-<li><b>Tap a scene key</b> (the 9th to 16th white keys). Everything glides to that scene over three seconds.</li>
+<li><b>Tap a scene key</b> (the 9th to 16th white keys). Everything that sounds glides to that scene over three seconds, and a drone that was silent comes in on its own note.</li>
 <li><b>Hold a black key</b> for a punch-in effect. It stops when you let go, unless you hold <b>ARP</b> too.</li>
 <li>Press <b>SEQ</b>, then any key: all eight drones play that chord. <b>KNOB 1</b> changes the chord. HOME goes back.</li>
 <li>Too much? The last black key is <b>Panic</b>: every drone fades out.</li>
@@ -128,6 +128,9 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <figure><img src="img/screen-save.png" alt="Save (SAVE, then hold a scene key) screen"><figcaption><h3>Save (SAVE, then hold a scene key)</h3><b>SAVE</b> opens this page. <b>Hold</b> one of the eight scene keys until its bar fills, and what you hear is written over what was there. A tap writes nothing. SAVE again, or any page’s button, cancels.<ul><li><b>KNOB 1</b> picks a place in the name, <b>KNOB 2</b> its letter.</li><li><b>KNOB 3</b> offers ready-made names: keep turning.</li><li><b>KNOB 4</b> clears it.</li></ul></figcaption></figure>
 <p>A scene holds all eight drones, the 48 oscillators’ settings, the master effects, each drone’s movement, its fades and which drones are latched. Setup, the scene time and the touch release belong to the FM-1, not to a scene, and save by themselves.</p><div class="tw"><table><thead><tr><th>Scene</th><th>Character</th></tr></thead><tbody><tr><td>1 Sunrise</td><td>Warm and slow, sine and organ</td></tr><tr><td>2 Buzz Hive</td><td>Saws, fold and cross-FM</td></tr><tr><td>3 Cathedral</td><td>Organ overtones, long echo</td></tr><tr><td>4 Gamelan Fog</td><td>Drifting metal</td></tr><tr><td>5 Sub Temple</td><td>Deep and dark</td></tr><tr><td>6 Vowel Choir</td><td>Voices, vowel filter</td></tr><tr><td>7 Rust Belt</td><td>Industrial, resonant</td></tr><tr><td>8 Undertow</td><td>Undertones, always moving</td></tr></tbody></table></div>
 
+<h2 id="undo">Undo</h2>
+<p>Tap <b>REC</b> to take back the last change. Tap it again to put it back. So you can Mutate, compare the two, and stay on the one you like. It holds one change: a turn of a knob, a chord, a Mutate or a scene. The next change takes its place. Going back from a scene also brings back which drones were on. Changes on the Setup and Scale pages aren’t held.</p>
+
 <h2 id="midi">MIDI</h2>
 <p>USB-C and the 3.5 mm TRS input (Type A) work at the same time.</p><div class="tw"><table><thead><tr><th>MIDI notes</th><th>What a note does</th></tr></thead><tbody><tr><td><b>Transpose</b></td><td>Moves every drone; C4 is as written. It stays after you let go</td></tr><tr><td><b>Poly Latch</b></td><td>Each note latches onto the next drone, up to eight. CC 123 clears them</td></tr><tr><td><b>Gated Pad</b></td><td>A held note brings in drones 5–8, over whatever is on, and they fade when you let go. The note also transposes. A drone you’ve turned on yourself stays on</td></tr></tbody></table></div>
 <div class="tw"><table><thead><tr><th>Message</th><th>What it moves</th></tr></thead><tbody><tr><td>Channel pressure</td><td>Swells the latched drones</td></tr><tr><td>CC 1</td><td>Swarm</td></tr><tr><td>CC 8</td><td>From the scene you’re in towards the other one</td></tr><tr><td>CC 70</td><td>Morph A–B, all drones</td></tr><tr><td>CC 71 / 74</td><td>Resonance / cutoff</td></tr><tr><td>CC 91 / 93 / 94</td><td>Reverb / chorus / echo</td></tr><tr><td>Clock, Start</td><td>The gaps follow it, on any channel</td></tr><tr><td>CC 120, 123</td><td>All drones off</td></tr></tbody></table></div>
@@ -137,6 +140,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <ul>
 <li>Press a drone’s number to start or stop it. Tick <b>Move all eight together</b> to change them all at once.</li>
 <li>The arrow keys move the control you last touched by one.</li>
+<li><b>Undo</b> is REC: the last change taken back, and pressed again, put back.</li>
 <li>A sound is only kept when you press <b>Save</b> and choose a scene for it.</li>
 </ul>
 <h3>Let Claude play it</h3>

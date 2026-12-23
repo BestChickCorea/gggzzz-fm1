@@ -2,6 +2,77 @@
 /* Every control in one table: its range, how it reads, where it lies in the scene, and the pages' knobs. Part of app.c (its order there matters), main loop only. */
 /* ---- the four knobs of each page: the page's button again gives the second page ---- */
 typedef struct { const char *name; char val[20]; uint8_t frac, mixed; } knob_t;      /* frac: the bar, 0 .. 127; 255 none */
+/* ---- REC: the sound before the last change, and again for the one after it. One of each: was[0] is where REC goes,
+ * was[1] the one before, for when the last "change" changed nothing (a knob at its end, the same note again) ---- */
+typedef struct { drone_scene_t s; prog_t p; uint8_t on[DRONE_CLUSTERS], scene, dirty, whole; } was_t;     /* whole: which drones sound goes with it */
+static PLAT_POOL was_t was[3];                   /* (the third: now) */
+static uint8_t was_n, undone;
+
+static void was_now(int whole)
+{
+    was_t *u = &was[2];
+    uint32_t i;
+    memset(u, 0, sizeof *u);
+    drone_scene_capture(&eng, &u->s);
+    u->p = eng.prog;
+    for (i = 0; i < DRONE_CLUSTERS; i++)
+        u->on[i] = eng.edit[i].on, u->s.cluster[i].on = 0;
+    u->scene = ui.scene;
+    u->dirty = ui.dirty;
+    u->whole = (uint8_t)whole;
+}
+static int was_same(void) { return !memcmp(&was[0].s, &was[2].s, sizeof was[0].s) && !memcmp(&was[0].p, &was[2].p, sizeof was[0].p); }
+
+static void undo_mark(int whole)                 /* before a change; whole: a scene, that starts and stops drones */
+{
+    was_now(whole);
+    undone = 0;
+    if (was_n && was_same()) {
+        was[0] = was[2];
+        return;
+    }
+    if (was_n)
+        was[1] = was[0];
+    was[0] = was[2];
+    was_n = was_n ? 2u : 1u;
+}
+
+static void undo_go(void)
+{
+    const was_t *u = &was[0];
+    uint32_t i, f;
+    was_now(0);
+    if (was_n && !ui.blended && was_same())
+        u = was_n > 1u ? &was[1] : 0;
+    if (!was_n || !u) {
+        app_say("UNDO", "NOTHING YET");
+        return;
+    }
+    was[2].whole = u->whole;
+    f = plat_lock();
+    drone_scene_recall(&eng, &u->s, 0.3f);
+    eng.prog = u->p;
+    for (i = 0; i < DRONE_CLUSTERS; i++)         /* what's sounding stays so, but for a scene's */
+        eng.edit[i].on = u->whole ? u->on[i] : was[2].on[i];
+    plat_unlock(f);
+    ui.scene = u->scene;
+    ui.dirty = u->dirty;
+    ui.blended = 0;
+    was[0] = was[2];
+    was_n = 1;
+    undone ^= 1u;
+    app_say(undone ? "UNDONE" : "REDONE", undone ? "REC AGAIN: REDO" : "REC AGAIN: UNDO");
+}
+
+static void gesture(uint32_t id)                 /* a knob is about to change something: a turn is one change */
+{
+    const uint32_t now = plat_ms();
+    if (id != ui.edit_id || now - ui.edit_at > 900u)
+        undo_mark(0);
+    ui.edit_id = (uint8_t)id;
+    ui.edit_at = now;
+}
+
 static int latching(void) { return ui.latch || (ui.btn >> B_ARP & 1u); }   /* what goes down now stays */
 static const char *const SHAPES[DRONE_SHAPES] = {"SINE", "TRIANGLE", "RAMP", "SQUARE", "RANDOM"};
 static const char *const VOICINGS[DRONE_VOICINGS] = {"CLOSE", "OPEN", "DRONE"};
@@ -664,6 +735,8 @@ static void knob_turn(uint32_t k, int32_t n)
     t = targets(id);
     if (id == P_NONE || !t)
         return;
+    if (id <= P_LAST_CHORD)
+        gesture(id);
     if (id == P_PR_CHORD || id == P_PR_ROOT)
         prog_touch();
     else if (id == P_PR_STEPS && n > 0 && !eng.prog.steps && !eng.prog.every) {     /* (none yet: the first) */
