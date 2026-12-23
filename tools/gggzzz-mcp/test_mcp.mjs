@@ -41,7 +41,7 @@ await tool('list_parameters', { search: 'reverb.mix' }, /= 100%/);
 await tool('play_chord', { chord: 'Cm7' }, /all eight drones to C3 MIN7/); await tool('play_chord', { chord: 'F#2 sus4', drone: 4, voicing: 'OPEN' }, /drone 4 to F#2 SUS4/);
 await tool('play_chord', { chord: 'C5' }, /C3 FIFTH/); await tool('play_chord', { chord: 'D4 min9' }, /D4 MIN9/); await tool('play_chord', { chord: 'E2' }, /E2 MAJOR/);
 await tool('play_chord', { chord: 'Bb', octave: 2 }, /A#2 MAJOR/); await tool('play_chord', { chord: 'C zebra' }, /isn't one of/, true);
-await tool('set_scale', { scale: 'dorian', key: 'Eb', snap: true }, /D# DORIAN, the notes .*move into it/); await tool('set_scale', { notes: 'C D Eb G' }, /the notes C D D# G/); await tool('set_scale', { scale: 'OFF' }, /off/);
+await tool('set_scale', { scale: 'dorian', key: 'Eb', snap: true }, /D# DORIAN, the notes .*move into it/); await tool('set_scale', { scale: 'HIRAJOSHI', key: 'A' }, /A HIRAJOSHI, the notes C E F A B\./); await tool('set_scale', { notes: 'C D Eb G' }, /the notes C D D# G/); await tool('set_scale', { scale: 'OFF' }, /off/);
 await tool('set_progression', { chords: ['Am', 'F', 'C', 'G7'], each_lasts: '16 STEPS', glide: '40%', speed: 60 }, /4 chords: A3 MINOR, F3 MAJOR, C3 MAJOR, G3 DOM7; each lasts 16 STEPS at 60 BPM/);
 await tool('fm1_status', {}, /4 chords, on chord/); await tool('set_progression', { chords: [] }, /off/);
 await tool('play_solo', { drone: 3, notes: [{ note: 'G4', seconds: 1 }, { note: 'rest', seconds: 0.5 }, { note: 'C5', seconds: 1 }] }, /Played 3 notes/); await tool('play_solo', { drone: 9, notes: [] }, /1 to 8/, true);

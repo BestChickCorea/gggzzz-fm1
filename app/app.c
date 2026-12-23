@@ -111,10 +111,10 @@ static uint32_t scale_notes(void)                /* over the key */
     const uint32_t m = set.scale == NSCALES - 1u ? set.custom : SCALES[set.scale].notes;
     return m ? m : 0xFFFu;
 }
+static uint32_t scale_up(uint32_t m, uint32_t by) { return (m << by | m >> (12u - by)) & 0xFFFu; }    /* 0 .. 12 semitones */
 static void scale_apply(void)
 {
-    const uint32_t m = scale_notes();
-    eng.scale = (uint16_t)((m << set.key | m >> (12u - set.key)) & 0xFFFu);
+    eng.scale = (uint16_t)scale_up(scale_notes(), set.key);
     eng.scale_chords = (uint8_t)(set.scale && !set.free_chords);
 }
 
@@ -708,7 +708,7 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_PR_VOICING: return eng.prog.voicing;
     case P_ON: return c->on;
     case P_OCTAVE: return set.octave;
-    case P_SC_NOTES: return (int32_t)scale_notes();
+    case P_SC_NOTES: return (int32_t)scale_up(scale_notes(), set.key);        /* (the notes themselves, C .. B; kept over the key) */
     case P_REVERB: return eng.room.mix;
     case P_DECAY: return (int32_t)DRONE_DECAY_AT(eng.room.decay);
     case P_SHIMMER: return eng.room.shimmer;
@@ -821,7 +821,7 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_PR_VOICING: eng.prog.voicing = u; break;
     case P_ON: c->on = u; break;
     case P_OCTAVE: set.octave = (int8_t)v; break;
-    case P_SC_NOTES: set.custom = (uint16_t)v; set.scale = (uint8_t)(NSCALES - 1u); break;
+    case P_SC_NOTES: set.custom = (uint16_t)scale_up((uint32_t)v, 12u - set.key); set.scale = (uint8_t)(NSCALES - 1u); break;
     case P_REVERB: eng.room.mix = u; break;
     case P_DECAY: eng.room.decay = u; break;
     case P_SHIMMER: eng.room.shimmer = u; break;

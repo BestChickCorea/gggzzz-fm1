@@ -83,6 +83,17 @@ await gz.act('snap'); sim.run(1500); await gz.read();
 yes('snapped to D minor', [...Array(8)].every((_, a) => [2, 4, 5, 7, 9, 10, 0].includes((Math.round(gz.get('drone.root', a) / 100) + 1200) % 12)));
 await gz.set([{ c: c('scale.notes'), value: parse(c('scale.notes'), 'C E G').value }]); is('its own notes', gz.get('scale.notes'), 0x91);
 await gz.read(); is('make the scale OWN', gz.text('scale.kind'), c('scale.kind').choices.at(-1));
+/* the notes are the notes, whatever the key: as they read, as they're set, and as they play */
+for (const [kind, key, notes] of [['HIRAJOSHI', 'A', 'A B C E F'], ['MAJOR', 'D', 'D E F# G A B C#'], ['MINOR', 'B', 'B C# D E F# G A']]) {
+  await gz.set([{ c: c('scale.key'), value: parse(c('scale.key'), key).value }, { c: c('scale.kind'), value: parse(c('scale.kind'), kind).value }]); await gz.read();
+  is(`${key} ${kind}`, gz.get('scale.notes'), parse(c('scale.notes'), notes).value);
+}
+await gz.set([{ c: c('scale.key'), value: 9 }]);
+for (const n of ['A B C E F', 'D# G', 'C']) {
+  const want = parse(c('scale.notes'), n).value; is(`${n} set in A`, await gz.set([{ c: c('scale.notes'), value: want }]), [want]);
+  await gz.set([...Array(8)].map((_, a) => ({ c: c('drone.root'), a, value: (a * 5 - 20) * 100 }))); await gz.act('snap'); sim.run(1500); await gz.read();
+  yes(`${n}: what plays is in it`, [...Array(8)].every((_, a) => want >> ((Math.round(gz.get('drone.root', a) / 100) + 1200) % 12) & 1));
+}
 await gz.act('solo', 3, 64 + 7, 100); sim.run(200); is('solo', (await gz.state()).solo, 3); await gz.act('solo', 0, 127, 0); is('solo off', (await gz.state()).solo, 0);
 await gz.act('punch', 0, 100); yes('a punch-in held', (await gz.state()).punch & 1); await gz.act('punch', 0, 0); is('let go', (await gz.state()).punch, 0);
 await gz.set([...Array(8)].map((_, a) => ({ c: c('strike.amount'), a, value: a === 4 ? 127 : 0 }))); await gz.set([{ c: c('drone.on'), a: 4, value: 0 }, { c: c('strike.decay'), a: 4, value: 79 }]); sim.run(9000);
