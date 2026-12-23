@@ -36,7 +36,6 @@ await tool('set_parameters', { changes: [{ name: 'drone.volume', value: 30 }] },
 await tool('set_parameters', { changes: [{ name: 'cutof', value: 30 }, { name: 'reverb.mix', value: 1 }] }, /no "cutof"/, true);
 await tool('set_parameters', { changes: [{ name: 'reverb size', value: 30 }] }, /Did you mean reverb\.mix/, true);
 await tool('set_parameters', { changes: [{ name: 'reverb.mix', value: 900 }] }, /-> 100%[^]*set to the end/);
-await tool('undo', {}, /Undone/); await tool('redo', {}, /again/);
 await tool('list_parameters', { search: 'reverb.mix' }, /= 100%/);
 await tool('play_chord', { chord: 'Cm7' }, /all eight drones to C3 MIN7/); await tool('play_chord', { chord: 'F#2 sus4', drone: 4, voicing: 'OPEN' }, /drone 4 to F#2 SUS4/);
 await tool('play_chord', { chord: 'C5' }, /C3 FIFTH/); await tool('play_chord', { chord: 'D4 min9' }, /D4 MIN9/); await tool('play_chord', { chord: 'E2' }, /E2 MAJOR/);

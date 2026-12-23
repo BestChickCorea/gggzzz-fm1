@@ -81,7 +81,7 @@ static void build_tables(drone_mem_t *m)
             pow += snap[i] * snap[i];
         scale = fm_minf(0.40f / fm_sqrtf(pow / (float)DRONE_TAB), 0.98f / peak) * 32767.0f;     /* equal loudness */
         for (k = 0; k < DRONE_MIPS; k++) {
-            int16_t *t = m->tab[w][k];
+            int16_t *t = (int16_t *)drone_tab(m, w, k);
             for (i = 0; i < DRONE_TAB; i++)
                 t[i] = (int16_t)(snap[k * DRONE_TAB + i] * scale);
             t[DRONE_TAB] = t[0];
@@ -293,6 +293,27 @@ static void control_gaps(drone_t *d)
     c->duck_out = 0.002f / (0.002f + tau);
 }
 
+/* The progression's notes for a drone, worked out when the chord, the scale or the drone's own root has changed: it is
+ * whole chords fitted to a scale, too much for every step. (a note each: how far to move; else the notes themselves) */
+static void sung(drone_t *d, uint32_t n)
+{
+    __typeof__(d->ctl.sung) *s = &d->ctl.sung;
+    uint32_t i;
+    if (s->at != d->ctl.prog_at || s->scale != d->scale || s->chords != d->scale_chords || __builtin_memcmp(s->prog, &d->prog, sizeof s->prog)) {
+        __builtin_memcpy(s->prog, &d->prog, sizeof s->prog);          /* (first what it's from: a change meanwhile is seen next time) */
+        s->at = d->ctl.prog_at;
+        s->scale = d->scale;
+        s->chords = d->scale_chords;
+        s->all = 0xFF;
+    }
+    if (!(s->all >> n & 1u) && s->own[n] == d->edit[n].root_ct)
+        return;
+    s->all &= (uint8_t)~(1u << n);
+    s->own[n] = d->edit[n].root_ct;
+    for (i = 0; i < DRONE_OSCS; i++)
+        s->ct[n * DRONE_OSCS + i] = (int16_t)drone_prog_ct(d, n, i, 0);
+}
+
 static void control_cluster(drone_t *d, uint32_t n)
 {
     drone_ctl_t *c = &d->ctl;
@@ -405,6 +426,8 @@ static void control_cluster(drone_t *d, uint32_t n)
     c->out->cluster[n].pm = (int16_t)(fm_minf(pm, 1.0f) * 32767.0f);
 
     const int32_t walk = d->lead == n + 1u ? 0 : (x > 0.5f ? &d->other_moves : &d->moves)->lane[LANE_PITCH][c->run];
+    if (d->prog.steps && d->lead != n + 1u)
+        sung(d, n);
     w = x > 0.5f ? b : a;                                   /* waves can't be half one and half another: the nearer's */
     for (i = 0; i < DRONE_OSCS; i++) {
         const uint32_t s = n * DRONE_OSCS + i;
@@ -427,7 +450,7 @@ static void control_cluster(drone_t *d, uint32_t n)
         l = vol * (0.7071f - 0.5f * pan - 0.2071f * pan * pan);         /* equal power, within 0.4 dB */
         r = vol * (0.7071f + 0.5f * pan - 0.2071f * pan * pan);
         if (d->prog.steps && d->lead != n + 1u) {
-            oct = (float)drone_prog_ct(d, n, i, (int32_t)(oct * 1200.0f + 60000.5f) - 60000) * (1.0f / 1200.0f);
+            oct = (float)(c->sung.ct[s] + (d->prog.each ? (int32_t)(oct * 1200.0f + 60000.5f) - 60000 : 0)) * (1.0f / 1200.0f);
             c->oct[s] += (oct - c->oct[s]) * c->prog_k;
         } else
             c->oct[s] += (oct - c->oct[s]) * k;
@@ -720,8 +743,8 @@ DRONE_RAM_CODE void drone_render_pairs(drone_t *d, uint32_t first, uint32_t last
                 passes = 0;
             for (; pass < passes; pass++) {
                 /* (a corrupt index from a misread stays inside the tables) */
-                const int16_t *ta = mem->tab[o->wave_a < DRONE_WAVES ? o->wave_a : 0][o->mip & (DRONE_MIPS - 1u)];
-                const int16_t *tb = mem->tab[o->wave_b < DRONE_WAVES ? o->wave_b : 0][o->mip & (DRONE_MIPS - 1u)];
+                const int16_t *ta = drone_tab(mem, o->wave_a, o->mip);
+                const int16_t *tb = drone_tab(mem, o->wave_b, o->mip);
                 const int32_t dl = (le - gl) >> DRONE_BLOCK_LOG2, dr = (re - gr) >> DRONE_BLOCK_LOG2;
                 const int blend = ta != tb && (m0 | mt);
 #define RUN(mod_, blend_) osc_run(o->phase, o->inc, dinc, ta, tb, m0, dm, gl, dl, gr, dr, l, r, bus, mod_, blend_)
@@ -1077,7 +1100,7 @@ void drone_block_finish(drone_t *d, int32_t *lr, float gain)
 {
     static float l[DRONE_BLOCK], r[DRONE_BLOCK];
     const master_target_t *t = &d->frame->master;
-    const int16_t *sine = d->mem->tab[WAVE_SINE][DRONE_MIPS - 1u];
+    const int16_t *sine = drone_tab(d->mem, WAVE_SINE, 0);
     FAR(fx_side)(&d->fx, t, &d->share[0], &d->share[1], sine, l, 0);
     FAR(fx_side)(&d->fx, t, &d->share[0], &d->share[1], sine, r, 1);
     FAR(fx_chorus)(&d->fx, d->mem, t->chorus, l, r);

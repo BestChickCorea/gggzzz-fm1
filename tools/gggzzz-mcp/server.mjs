@@ -102,7 +102,7 @@ const TOOLS = [
       return [`GGGZZZ ${gz.version}. Scene ${s.scene + 1}, ${names[s.scene]}${s.halfway ? ' (halfway to another)' : ''}${s.dirty ? ', changed and not saved' : ''}.`,
         on.length ? `Sounding: ${on.map(d => `drone ${d + 1} on ${gz.text('drone.root', d)}`).join(', ')}.` : 'No drone is on: it is silent (sound_drones starts them).',
         `Scale: ${gz.text('scale.kind') === 'OFF' ? 'off' : `${gz.text('scale.key')} ${gz.text('scale.kind')}`}. Progression: ${gz.get('prog.chords') ? `${gz.text('prog.chords')} chords, on chord ${s.prog + 1}` : 'off'}. ${s.solo ? `Drone ${s.solo} is being soloed. ` : ''}Tempo ${gz.text('clock.speed')}${s.midiClock ? ' (following MIDI clock)' : ''}.`,
-        `The FM-1 is ${s.load}% busy${s.light ? ', and has left out some oscillators to keep up' : ''}. Undo: ${s.canUndo ? 'yes' : 'nothing to undo'}.`].join('\n');
+        `The FM-1 is ${s.load}% busy${s.light ? ', and has left out some oscillators to keep up' : ''}.`].join('\n');
     } },
   { name: 'describe_sound', title: 'The whole sound in words', read: true,
     description: 'Every control and its value now, grouped. Read it before changing a sound.', props: {},
@@ -120,7 +120,7 @@ const TOOLS = [
       return hit.map(c => `${c.key} [${PLACE[SCOPES[c.scope]] ? 'needs ' + PLACE[SCOPES[c.scope]] : 'one for all'}] = ${c.scope === 2 && drone ? Array.from({ length: 6 }, (_, b) => `${b + 1}: ${shown(c, drone - 1, b)}`).join(', ') : values(c)}; ${range(c)}${c.pairs ? '; drones 2, 4, 6, 8 only' : ''}`).join('\n');
     } },
   { name: 'set_parameters', title: 'Change controls',
-    description: 'Changes one or more controls, heard at once, all as one undo step. Values in the units list_parameters shows: "55%", "4.5 s", "C#3", "SAW", true. Drone controls need "drone", oscillator ones "oscillator" too, runner and progression ones "step".',
+    description: 'Changes one or more controls, heard at once. There is no undo: the answer says what each was before, so it can be put back. Values in the units list_parameters shows: "55%", "4.5 s", "C#3", "SAW", true. Drone controls need "drone", oscillator ones "oscillator" too, runner and progression ones "step".',
     props: { changes: { type: 'array', minItems: 1, items: { type: 'object', properties: { name: { type: 'string', description: 'as in list_parameters, such as filter.cutoff or drone.root' }, value: any, drone: which(8, 'which drone'), oscillator: which(6, 'which oscillator'), step: which(8, 'which step or chord') }, required: ['name', 'value'] } } }, need: ['changes'],
     async run({ changes }) {
       const sets = [], notes = [];
@@ -206,15 +206,11 @@ const TOOLS = [
       await gz.act('punch', i, Math.max(1, Math.round(amount * 1.27))); try { await wait(seconds * 1000); } finally { await gz.act('punch', i, 0); }
       return `${effect}, ${seconds} seconds, and let go.`;
     } },
-  { name: 'undo', title: 'Undo', description: 'Takes back the last change (each set_parameters is one).', props: {},
-    async run() { if (!(await gz.state()).canUndo) return 'There is nothing to undo.'; await gz.act('undo'); return 'Undone.'; } },
-  { name: 'redo', title: 'Redo', description: 'Makes the change just undone again.', props: {},
-    async run() { if (!(await gz.state()).canRedo) return 'There is nothing to redo.'; await gz.act('redo'); return 'Made again.'; } },
-  { name: 'mutate', title: 'Nudge everything at random', description: 'Changes the whole sound a little at random; undo takes it back.', props: {}, async run() { await gz.act('mutate'); return 'Mutated a little. undo takes it back.'; } },
+  { name: 'mutate', title: 'Nudge everything at random', description: 'Changes the whole sound a little at random. It can\'t be taken back, so if fm1_status says the sound isn\'t saved, ask first.', props: {}, async run() { await gz.act('mutate'); return 'Mutated a little.'; } },
   { name: 'panic', title: 'Silence', description: 'Fades every drone out now and lets go of everything held.', props: {}, async run() { await gz.act('panic'); return 'Every drone is off.'; } },
   { name: 'list_scenes', title: 'The eight scenes', read: true, description: 'The names of the eight saved scenes.', props: {}, async run() { const s = await gz.state(); return (await gz.scenes()).map((n, i) => `${i + 1} ${n}${i === s.scene ? ` (this one${s.dirty ? ', changed' : ''})` : ''}`).join('\n'); } },
-  { name: 'recall_scene', title: 'Go to a scene', description: 'Glides to a saved scene, replacing what sounds, unsaved changes included (undo brings them back).', props: { scene: n18 }, need: ['scene'],
-    async run({ scene }) { const was = (await gz.state()).dirty; await gz.act('scene', scene - 1); return `Gliding to ${scene} ${(await gz.scenes())[scene - 1]} over ${gz.text('setup.scene_time')}.${was ? ' The sound before it was not saved: undo brings it back.' : ''}`; } },
+  { name: 'recall_scene', title: 'Go to a scene', description: 'Glides to a saved scene, replacing what sounds, unsaved changes included: they are gone. If fm1_status says the sound isn\'t saved, ask first.', props: { scene: n18 }, need: ['scene'],
+    async run({ scene }) { const was = (await gz.state()).dirty; await gz.act('scene', scene - 1); return `Gliding to ${scene} ${(await gz.scenes())[scene - 1]} over ${gz.text('setup.scene_time')}.${was ? ' The sound before it was not saved, and is gone.' : ''}`; } },
   { name: 'save_scene', title: 'Save over a scene', destroy: true,
     description: 'Saves the sound over one of the eight scenes, for good. Only when the person asked to save, and to that scene; the sound dips for a moment.', props: { scene: n18, name: { type: 'string', maxLength: 11, description: 'letters, digits and spaces; the old name stays without it' } }, need: ['scene'],
     async run({ scene, name }) { const was = (await gz.scenes())[scene - 1]; await gz.saveScene(scene - 1, name); await wait(1200); return `Saved as scene ${scene}, ${(await gz.scenes())[scene - 1]}. ${was} was there before and is gone.`; } },
@@ -225,7 +221,7 @@ export const toolList = () => TOOLS.map(t => ({ name: t.name, title: t.title, de
   annotations: { title: t.title, readOnlyHint: !!t.read, destructiveHint: !!t.destroy, openWorldHint: false } }));
 
 /* ---- JSON-RPC ---- */
-const INSTRUCTIONS = 'GGGZZZ is a drone synth on an M-VAVE FM-1, plugged in over USB. Changes are heard at once; you can\'t hear them, so make a change, say what it should do, and ask. Read fm1_status first, and reference (overview, recipes) before shaping a sound. Prefer several small changes in one set_parameters: that is one undo step. Never save a scene unless the person asks.';
+const INSTRUCTIONS = 'GGGZZZ is a drone synth on an M-VAVE FM-1, plugged in over USB. Changes are heard at once; you can\'t hear them, so make a change, say what it should do, and ask. Read fm1_status first, and reference (overview, recipes) before shaping a sound. There is no undo: set_parameters says what each value was before, so keep that to put things back. recall_scene and mutate can\'t be put back. Never save a scene unless the person asks.';
 const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 let chain = Promise.resolve();
 async function call(id, { name, arguments: args = {} }) {

@@ -28,7 +28,7 @@ set_scale holds everything to a scale: chords become the scale's own, the runner
 set_progression makes the drones walk through up to eight chords by themselves, each lasting a number of steps of clock.speed. Slow is the point: at 60 BPM, 32 STEPS is about eight seconds or more. Chords in a scale are fitted to it unless scale.chords is FREE.`,
   playing: `play_solo plays a line on one drone over the others; solo.others ducks them, solo.glide slides between notes, solo.release lets go slowly. Long notes suit it: half a second or more.
 punch_in holds one of the FM-1's performance effects for a few seconds: Cross-FM, Ring, -1 Oct, -2 Oct, Swarm, Filter, Freeze, Spin, Sag.
-recall_scene glides to a saved scene (setup.scene_time says how long) and replaces what is sounding, unsaved changes included; undo brings it back.`,
+recall_scene glides to a saved scene (setup.scene_time says how long) and replaces what is sounding, unsaved changes included, for good.`,
   recipes: `Darker: filter.cutoff down 15 to 25%, reverb.tone down, waves to SINE or TRIANGLE, roots an octave down on some drones.
 Warmer: cutoff 35 to 55%, resonance low, sound.drift 5 to 8 cents, fx.chorus 30 to 50%, some SAW morphed in.
 Cathedral: reverb.mix 60%+, decay 12 to 20 s, shimmer 30 to 50% OCTAVE, fades 5 S or more, tone 50%.

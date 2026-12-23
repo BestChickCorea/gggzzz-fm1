@@ -41,7 +41,7 @@ for (const q of gz.controls.filter(free)) {
   for (let a = 0; a < q.a; a++) for (let b = 0; b < q.b; b++) for (const v of [q.lo, q.hi, (q.lo + q.hi) >> 1]) {
     await gz.read();
     const was = Array.from(gz.values.slice(q.at, q.at + q.a * q.b));
-    const [got] = await gz.set([{ c: q, a, b, value: v }], false);
+    const [got] = await gz.set([{ c: q, a, b, value: v }]);
     await gz.read();
     const want = q.pairs && !(a & 1) ? was[a * q.b + b] : v;
     if (got !== want || gz.get(q, a, b) !== want) { if (!off++) console.log(`  ${q.key} ${a} ${b}: ${v} became ${got}, reads ${gz.get(q, a, b)}`); }
@@ -52,15 +52,12 @@ for (const q of gz.controls.filter(free)) {
 }
 is('beyond the range stops at it', await gz.set([{ c: c('reverb.mix'), value: 5000 }]), [127]);
 
-/* undo, redo; the hash follows */
+/* the hash follows a change, and is itself again when that is put back */
 await gz.set([{ c: c('reverb.mix'), value: 10 }]);
 const h0 = (await gz.state()).hash;
-await gz.set([{ c: c('reverb.mix'), value: 90 }, { c: c('reverb.tone'), value: 20 }]);
-yes('the hash follows a change', (await gz.state()).hash !== h0);
-await gz.act('undo'); sim.run(300); await gz.read();
-is('undo takes the whole step back', gz.get('reverb.mix'), 10); is('and the state is as it was', (await gz.state()).hash, h0);
-yes('can redo', (await gz.state()).canRedo);
-await gz.act('redo'); sim.run(300); await gz.read(); is('redo', gz.get('reverb.mix'), 90);
+await gz.set([{ c: c('reverb.mix'), value: 90 }]); yes('the hash follows a change', (await gz.state()).hash !== h0);
+await gz.set([{ c: c('reverb.mix'), value: 10 }]); is('and back', (await gz.state()).hash, h0);
+await gz.ask(6, [3]).then(d => is('undo is gone, and said so', d[1], 2));
 
 /* scenes */
 is('scene names', (await gz.scenes()).length, 8);

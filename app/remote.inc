@@ -7,7 +7,7 @@
  *   01 HELLO                        -> proto, controls:2, values:2, the version
  *   02 DESCRIBE i:2                 -> i:2, scope, format, flags, lo:2, hi:2, a detent:2, "key" 0 "LABEL" 0 "choice" 10 "choice" ..
  *   03 DUMP from:2                  -> from:2, values from there (as many as fit), in the controls' order, by a, then b
- *   04 SET flags (i:2 a b value:2)..-> what each became:2 ..      flags 1: a step of its own for undo
+ *   04 SET flags (i:2 a b value:2)..-> what each became:2 ..      flags: 0
  *   05 STATE                        -> see remote_state
  *   06 ACT action args ..           -> action, 0 done or why not
  *   07 NAMES                        -> the eight scenes' names, 0 after each
@@ -140,7 +140,7 @@ static void remote_state(void)
     uint32_t i;
     gz_1(h >> 21), gz_1(h >> 14), gz_1(h >> 7), gz_1(h);
     gz_1(ui.scene);
-    gz_1((ui.dirty ? 1u : 0u) | (hist_at ? 2u : 0u) | (hist_at < hist_top ? 4u : 0u) | (two_cores && plat_cpu2_on() ? 8u : 0u) | (eng.ctl.clk_on ? 16u : 0u)
+    gz_1((ui.dirty ? 1u : 0u) | (two_cores && plat_cpu2_on() ? 8u : 0u) | (eng.ctl.clk_on ? 16u : 0u)
          | (ui.write_at ? 32u : 0u) | (ui.blended ? 64u : 0u));
     gz_1((uint32_t)plat_cpu_pct());
     gz_1(eng.shed);
@@ -156,7 +156,8 @@ static void remote_state(void)
         gz_1(eng.ctl.hit_at[i]);
 }
 
-enum { ACT_SCENE = 1, ACT_SAVE, ACT_UNDO, ACT_REDO, ACT_PANIC, ACT_PUNCH, ACT_MUTATE, ACT_CHORD, ACT_SNAP, ACT_COPY, ACT_RESET, ACT_SOLO, ACT_STRIKE };
+/* (3 and 4 were undo and redo, to 0.22) */
+enum { ACT_SCENE = 1, ACT_SAVE, ACT_PANIC = 5, ACT_PUNCH, ACT_MUTATE, ACT_CHORD, ACT_SNAP, ACT_COPY, ACT_RESET, ACT_SOLO, ACT_STRIKE };
 /* what isn't a value. 0: done; 1: not now (saving, or a backup under way); 2: not understood */
 static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
 {
@@ -178,8 +179,6 @@ static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
             ui.name[i] = (char)(p[i + 1u] >= 'a' && p[i + 1u] <= 'z' ? p[i + 1u] - 32u : p[i + 1u] < 32u || p[i + 1u] > 95u ? ' ' : p[i + 1u]);
         scene_save(p[0]);
         return 0;
-    case ACT_UNDO: undo_go(1); return 0;
-    case ACT_REDO: undo_go(0); return 0;
     case ACT_PANIC:
         app_panic();
         punches_off();
@@ -193,13 +192,11 @@ static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
         ui.punch_on = (uint16_t)(p[1] ? ui.punch_on | 1u << p[0] : ui.punch_on & ~(1u << p[0]));
         return 0;
     case ACT_MUTATE:
-        undo_mark();
         drone_mutate(&eng);
         ui.dirty = 1;
         return 0;
     case ACT_CHORD:                                          /* root + 64, chord, voicing, 0 all or the drone: glides there */
         if (n < 4u || p[1] >= DRONE_CHORDS || p[2] >= DRONE_VOICINGS || p[3] > DRONE_CLUSTERS) return 2;
-        undo_mark();
         set.chord = p[1];
         set.chord_how = (uint8_t)((set.chord_how & ~7u) | p[2] | (p[3] ? 4u : 0u));
         if (p[3])
@@ -212,7 +209,6 @@ static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
         set_touched();
         return 0;
     case ACT_SNAP:
-        undo_mark();
         scale_apply();
         drone_glide(&eng, 0.5f);
         drone_snap_all(&eng);
@@ -220,7 +216,6 @@ static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
         return 0;
     case ACT_COPY:                                           /* from, to (8: all): how a drone moves */
         if (n < 2u || p[0] >= DRONE_CLUSTERS || p[1] > DRONE_CLUSTERS) return 2;
-        undo_mark();
         for (i = 0; i < DRONE_CLUSTERS; i++)
             if (p[1] == DRONE_CLUSTERS || i == p[1])
                 param_set(P_COPY, i, p[0]);
@@ -228,7 +223,6 @@ static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
         return 0;
     case ACT_RESET:                                          /* drone, oscillator (6: all) */
         if (n < 2u || p[0] >= DRONE_CLUSTERS || p[1] > DRONE_OSCS) return 2;
-        undo_mark();
         ui.cl = p[0];
         for (i = 0; i < DRONE_OSCS; i++)
             if (p[1] == DRONE_OSCS || i == p[1])
@@ -305,8 +299,6 @@ int app_sysex(const uint8_t *p, uint32_t n)
                     if (at >= from && gz_n + 2u <= GZ_MAX)
                         gz_v(remote_get(i, a, b));
     } else if (cmd == 4u && n >= 7u && (n - 1u) % 6u == 0u) {
-        if (p[0] & 1u)
-            undo_mark();
         for (at = 1; at < n; at += 6u) {
             i = in2(p + at);
             a = p[at + 2u], b = p[at + 3u];

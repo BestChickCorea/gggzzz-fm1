@@ -44,6 +44,7 @@
 #define DRONE_TAB (1u << DRONE_TAB_LOG2)
 #define DRONE_MIPS 8u                       /* mip m holds harmonics 1 .. 255 >> m */
 enum { WAVE_SINE, WAVE_TRI, WAVE_SAW, WAVE_SQUARE, WAVE_SUPER, WAVE_ORGAN, WAVE_VOCAL, DRONE_WAVES };
+#define DRONE_TABS (1u + (DRONE_WAVES - 1u) * DRONE_MIPS)   /* a sine is the same at every pitch: once is enough */
 #define WAVE_CLUSTER 0xFFu                  /* osc_param_t.wave: use the cluster's waves A and B */
 
 /* ----------------------------------------------------- core-shared primitives --- */
@@ -329,7 +330,7 @@ static inline const drone_frame_t *drone_mailbox_claim(drone_mailbox_t *m)
 #define ROOM_MEM (17076u + 1050u)
 
 typedef struct {                            /* the big buffers: fm1-base's pool (PLAT_POOL) */
-    int16_t tab[DRONE_WAVES][DRONE_MIPS][DRONE_TAB + 1u];
+    int16_t tab[DRONE_TABS][DRONE_TAB + 1u];                /* by drone_tab */
     union {
         int16_t side[2][DRONE_DELAY];
         float work[DRONE_DELAY];            /* at boot only: the wavetables are made here */
@@ -337,6 +338,10 @@ typedef struct {                            /* the big buffers: fm1-base's pool 
     float cl[DRONE_CHORUS], cr[DRONE_CHORUS];
     int16_t room[ROOM_MEM];
 } drone_mem_t;
+static inline __attribute__((always_inline)) const int16_t *drone_tab(const drone_mem_t *m, uint32_t wave, uint32_t mip)
+{
+    return m->tab[wave - 1u < DRONE_WAVES - 1u ? 1u + (wave - 1u) * DRONE_MIPS + (mip & (DRONE_MIPS - 1u)) : WAVE_SINE];     /* (anything else: the sine) */
+}
 
 /* A share of the block: what one core renders into. A cache line apart, so the cores never share one. */
 typedef struct {
@@ -386,6 +391,13 @@ typedef struct {                            /* the control step's own */
     uint32_t down;                          /* a bit for each drone that's dropped now */
     float env[DRONE_CLUSTERS], dep[DRONE_CLUSTERS];             /* the strikes: where each is, 1 .. 0; how much of the drone they are */
     uint8_t hit_at[DRONE_CLUSTERS], hit_was[DRONE_CLUSTERS];    /* the step each is on; the asked-for hits it has answered */
+    struct {                                /* what the progression's notes were worked out from, and what came out: again only when it changes */
+        uint8_t prog[DRONE_PROG_V1_SIZE];
+        uint32_t at;
+        uint16_t scale;
+        uint8_t chords, all;                /* all: a bit for each drone whose notes are old */
+        int16_t own[DRONE_CLUSTERS], ct[DRONE_NOSC];
+    } sung;
     uint32_t hit, hit_step;                 /* a bit for each to strike now; the gaps' step last seen */
     uint32_t ticks, clk_age;                /* a MIDI clock's, and control steps since the last */
     float clk_per;                          /* control steps between two of them */

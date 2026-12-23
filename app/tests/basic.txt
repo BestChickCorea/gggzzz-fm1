@@ -164,6 +164,7 @@ turn K4 -10
 wait 1000
 expect pan -10
 # a key is a note: exactly, whatever the table adds; only that oscillator; one undo; too far: the nearest octave
+expect keep 1
 key 9 down 100 0
 wait 60
 key 9 up
@@ -171,7 +172,7 @@ wait 60
 expect tone4 0
 expect on 0
 expect scene 1
-tap REC
+expect back 1
 wait 60
 expect offset 7
 turn SELECT 12
@@ -200,6 +201,7 @@ expect cluster 1
 expect osc 3
 expect offset 7
 # held: that one alone; a silent drone at once
+expect keep 1
 key 7 down 100 0
 wait 60
 expect solo 3
@@ -208,7 +210,7 @@ expect solo 3
 key 7 up
 wait 60
 expect solo 0
-tap REC
+expect back 1
 wait 60
 expect offset 7
 # SEL: all six, by drones; a key moves the root, and the shape stays
@@ -226,6 +228,7 @@ wait 1000
 expect tone1 -2
 expect tone3 5
 expect root -2400
+expect keep 1
 key 2 down 100 0
 wait 60
 key 2 up
@@ -233,7 +236,7 @@ wait 60
 expect root -500
 expect tone1 -2
 expect tone3 5
-tap REC
+expect back 1
 wait 60
 expect root -2400
 tap SEL
@@ -265,12 +268,13 @@ expect tone3 0
 turn SELECT 1
 wait 1000
 expect solo 4
+expect keep 1
 key 7 down 100 0
 wait 60
 key 7 up
 wait 60
 expect solo 4
-tap REC
+expect back 1
 wait 60
 expect tone4 -2
 press ARP
@@ -631,11 +635,12 @@ turn K1 1
 wait 1000
 expect chord 1
 expect root3 316
-# the voicing is heard, and undone; after an undo the chord knobs still work
+# the voicing is heard; put back, the chord knobs still work
+expect keep 1
 turn K2 1
 wait 1000
 expect voicing 1
-tap REC
+expect back 1
 wait 60
 expect root3 316
 turn K2 -1
@@ -768,28 +773,25 @@ wait 20
 expect on 0
 tap HOME
 wait 60
-# UNDO: REC tapped; redo: held. A turn is one step; what sounds goes on
+# REC does nothing; what sounds goes on
 turn SELECT -9
 wait 1000
 turn K1 -60
 wait 1000
 expect root -4800
+expect keep 1
 turn K1 5
 wait 100
 turn K1 4
 wait 1000
 expect root -3900
 tap REC
-wait 60
-expect root -4800
-press REC
 wait 700
-release REC
-wait 60
 expect root -3900
-tap REC
+expect back 1
 wait 60
 expect root -4800
+expect keep 1
 tap SEQ
 wait 60
 key 7 down 100 0
@@ -799,13 +801,14 @@ wait 60
 wait 600
 expect root1 -1200
 expect on 31
-tap REC
+expect back 1
 wait 60
 expect root1 -4800
 expect on 31
 tap HOME
 wait 60
-# thirty mutations: it never overruns, and comes back as far as it goes
+# thirty mutations: it never overruns
+expect keep 1
 key 22 down
 wait 30
 key 22 up
@@ -926,40 +929,8 @@ key 22 down
 wait 30
 key 22 up
 wait 30
-expect undos 14
-tap REC
+expect back 1
 wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-tap REC
-wait 60
-expect undos 0
 # a fast turn goes further
 turn SELECT -9
 wait 1000
@@ -1175,7 +1146,7 @@ wait 2000
 expect peakhz 129
 tap OCT+
 wait 60
-# the gaps and the sweep: set, undone, saved in a scene and back
+# the gaps and the sweep: set, saved in a scene and back
 tap HOME
 wait 60
 tap ENV
@@ -1198,13 +1169,6 @@ expect page 8
 turn K2 20
 wait 1000
 expect tocut 46
-tap REC
-wait 60
-expect tocut 26
-press REC
-wait 800
-release REC
-wait 60
 expect tocut 46
 tap SAVE
 wait 60
@@ -1371,10 +1335,11 @@ expect cluster 1
 expect sung1 50
 expect sung2 53
 expect sung3 57
+expect keep 1
 turn K1 1
 wait 500
 expect root 300
-tap REC
+expect back 1
 wait 500
 # OSC ZOOM: a key goes to the nearest; OFFSET goes from note to note
 tap EDIT
@@ -1527,13 +1492,7 @@ wait 1000
 turn SELECT 3
 wait 1000
 expect cluster 4
-# undone a chord at a time; a scene keeps it, and one without has none
-tap REC
-wait 500
-expect pchord4 1
-press REC
-wait 800
-release REC
+# a scene keeps it, and one without has none
 wait 100
 expect pchord4 0
 tap SAVE
@@ -1613,7 +1572,9 @@ wait 60
 key 18 up
 wait 200
 expect hits1 1
-tap REC
+key 18 down 100 0
+wait 60
+key 18 up
 wait 300
 expect hits1 5
 # a tap strikes, whatever the clock is doing

@@ -201,13 +201,13 @@ static struct {
     uint8_t peek_b, peek_from, turned;           /* (turned: a knob moved while it was held) */
     uint8_t all, osc_all;                        /* SELECT past 8 (or past 6 in OSC ZOOM): every one of them */
     uint8_t all_was;                             /* the selection before CHORD, which keeps its own */
-    uint8_t save_key, rec_done, copy_from;
+    uint8_t save_key, copy_from;
     uint8_t pstep, pstep_all, prog_went, progs_new;      /* PROG: as RUNNER's; a key has set the step SELECT is on */
     uint32_t prog_ms;                            /* when it was last edited: it stays on that step a moment */
     uint8_t step, step_all, lane;                /* RUNNER: the step SELECT is on, or all of them; which lane */
     uint8_t spread_was[DRONE_CLUSTERS];          /* each drone's spread before a chord went into it */
     uint8_t chord_went;                          /* AFTER KEY = NEXT: a key has put its chord in the selected drone */
-    uint32_t save_at, rec_at, enc_at[2 + 4];
+    uint32_t save_at, enc_at[2 + 4];
     uint8_t latch, latch_used, solo_lock, pick_solo;     /* ARP: every punch-in latches; used while held */
     uint8_t second, peek_second;                 /* the page's second page is up */
     int8_t chord_note;                           /* the chord over all eight: its root, semitones from C4; -128 none yet */
@@ -215,8 +215,6 @@ static struct {
     char msg[2][28];
     char name[12];                               /* the save page's: what the scene will be called */
     uint8_t name_at, idea;
-    uint32_t edit_at;                            /* the last turn of a knob, and which: one undo a gesture */
-    uint8_t edit_id;
 } ui;
 static uint8_t backup_held;
 void app_say(const char *a, const char *b);
@@ -291,74 +289,6 @@ void app_say(const char *a, const char *b)
 
 /* ---- the four knobs of each page: the page's button again gives the second page ---- */
 typedef struct { const char *name; char val[20]; uint8_t frac, mixed; } knob_t;      /* frac: the bar, 0 .. 127; 255 none */
-/* ---- undo (REC) and redo (REC held): whole scenes, before each change. hist[at] is where we are, not stored until
- * we leave it; below it what was, above it what was undone ---- */
-#define UNDOS 14u
-typedef struct { drone_scene_t s; prog_t p; uint8_t scene, dirty; } undo_t;
-static PLAT_POOL undo_t hist[UNDOS + 1u];
-static uint8_t hist_at, hist_top;
-
-static void hist_keep(undo_t *u)
-{
-    memset(&u->s, 0, sizeof u->s);
-    drone_scene_capture(&eng, &u->s);
-    u->p = eng.prog;
-    u->scene = ui.scene;
-    u->dirty = ui.dirty;
-}
-
-static void undo_mark(void)                      /* before a change */
-{
-    hist_keep(&hist[hist_at]);
-    if (hist_at && !memcmp(&hist[hist_at - 1u].s, &hist[hist_at].s, sizeof hist[0].s)
-        && !memcmp(&hist[hist_at - 1u].p, &hist[hist_at].p, sizeof hist[0].p)) {
-        hist_top = hist_at;                      /* (nothing had changed since the last mark) */
-        return;
-    }
-    if (hist_at == UNDOS) {                      /* full: the oldest goes */
-        uint32_t i;
-        for (i = 0; i < UNDOS; i++)
-            hist[i] = hist[i + 1u];
-    } else
-        hist_at++;
-    hist_top = hist_at;
-}
-
-static void undo_go(int back)
-{
-    uint32_t i, f;
-    uint8_t on[DRONE_CLUSTERS];
-    undo_t *u;
-    if (back ? !hist_at : hist_at >= hist_top) {
-        app_say(back ? "UNDO" : "REDO", "NOTHING MORE");
-        return;
-    }
-    hist_keep(&hist[hist_at]);
-    hist_at = (uint8_t)(back ? hist_at - 1u : hist_at + 1u);
-    u = &hist[hist_at];
-    f = plat_lock();
-    for (i = 0; i < DRONE_CLUSTERS; i++)         /* what's sounding stays sounding: undo changes settings, not playing */
-        on[i] = eng.edit[i].on;
-    drone_scene_recall(&eng, &u->s, 0.3f);
-    eng.prog = u->p;
-    for (i = 0; i < DRONE_CLUSTERS; i++)
-        eng.edit[i].on = on[i];
-    plat_unlock(f);
-    ui.scene = u->scene;
-    ui.dirty = u->dirty;
-    ui.blended = 0;
-    app_say(back ? "UNDONE" : "REDONE", "HOLD REC: REDO");
-}
-
-static void gesture(uint32_t id)                 /* a knob is about to change something: the start of a turn is marked */
-{
-    const uint32_t now = plat_ms();
-    if (id != ui.edit_id || now - ui.edit_at > 900u)
-        undo_mark();
-    ui.edit_id = (uint8_t)id;
-    ui.edit_at = now;
-}
-
 static int latching(void) { return ui.latch || (ui.btn >> B_ARP & 1u); }   /* what goes down now stays */
 static const char *const SHAPES[DRONE_SHAPES] = {"SINE", "TRIANGLE", "RAMP", "SQUARE", "RANDOM"};
 static const char *const VOICINGS[DRONE_VOICINGS] = {"CLOSE", "OPEN", "DRONE"};
@@ -1021,8 +951,6 @@ static void knob_turn(uint32_t k, int32_t n)
     t = targets(id);
     if (id == P_NONE || !t)
         return;
-    if (id <= P_LAST_CHORD)
-        gesture(id);
     if (id == P_PR_CHORD || id == P_PR_ROOT)
         prog_touch();
     else if (id == P_PR_STEPS && n > 0 && !eng.prog.steps && !eng.prog.every) {     /* (none yet: the first) */
@@ -1137,7 +1065,6 @@ static void scene_go(uint32_t i, int half)       /* glide to it, or halfway from
 {
     char t[20];
     uint32_t f;
-    undo_mark();
     f = plat_lock();
     if (half) {
         drone_scene_blend(&eng, &scenes[i]);
@@ -1166,7 +1093,6 @@ static void step_key(uint32_t i)
     const int on = !(s->steps[ui.cl] >> i & 1u);
     char t[8];
     uint32_t n;
-    undo_mark();
     for (n = 0; n < DRONE_CLUSTERS; n++) {
         if (!ui.all && n != ui.cl)
             continue;
@@ -1207,7 +1133,6 @@ static void zoom_note(uint32_t k)
     const int32_t note = drone_snap(&eng, (int32_t)k - 7) * 100;     /* key 0 is F3 */
     cluster_t *c = cl();
     char t[12];
-    undo_mark();
     if (ui.osc_all)
         c->root_ct = (int16_t)note;
     else {
@@ -1238,7 +1163,6 @@ static void chord_key(uint32_t k)
     if (one_drone() && then_next() && ui.chord_went)     /* the last key's chord is in; this one's goes to the next drone */
         ui.cl = (uint8_t)((ui.cl + 1u) % DRONE_CLUSTERS);
     ui.chord_went = 1;
-    undo_mark();
     if (!one_drone())
         ui.chord_note = (int8_t)root;
     chord_play(root, 1);
@@ -1253,7 +1177,6 @@ static void chord_key(uint32_t k)
 static void prog_key(uint32_t k)
 {
     char t[24], *p;
-    undo_mark();
     if (ui.prog_went && !ui.pstep_all)
         ui.pstep = (uint8_t)((ui.pstep + 1u) & 7u);
     ui.pstep_all = 0;
@@ -1422,7 +1345,6 @@ static void key_change(uint32_t k, int down, uint32_t now)
             ui.punch_on |= (uint16_t)(1u << i);
             ui.latch_used = 1;
         } else if (i == PUNCH_MUTATE) {
-            undo_mark();
             drone_mutate(&eng);
             ui.dirty = 1;
         } else if (i == PUNCH_PANIC) {
@@ -1614,10 +1536,7 @@ static void button(uint32_t b)
     case B_SEQ: page_button(PG_CHORD); break;
     case B_ENV: page_button(PG_FADE); break;
     case B_GLO: page_button(PG_SETUP); break;
-    case B_REC:                                  /* a tap undoes, when it's let go; held, it redoes */
-        ui.rec_at = now;
-        ui.rec_done = 0;
-        return;
+    case B_REC: return;                          /* (does nothing) */
     case B_SAVE:
         ui.saving ^= 1u;
         ui.redraw = 1;
@@ -1648,11 +1567,7 @@ static void button(uint32_t b)
 
 static void button_up(uint32_t b)
 {
-    if (b == B_REC) {
-        if (!ui.rec_done)
-            undo_go(1);
-        ui.rec_at = 0;
-    } else if (b == B_ARP && !ui.latch_used) {     /* a tap: every punch-in latches, or none and all let go */
+    if (b == B_ARP && !ui.latch_used) {     /* a tap: every punch-in latches, or none and all let go */
         ui.latch = !(ui.latch || ui.punch_on || ui.solo_lock);     /* (anything latched: a tap always lets go) */
         if (!ui.latch) {
             punches_off();
@@ -1691,10 +1606,6 @@ static void input(void)
         if (ch >> k & 1u)
             key_change(k, (int)(keys >> k & 1u), now);
     keys_held();
-    if (ui.rec_at && !ui.rec_done && now - ui.rec_at > 500u) {
-        ui.rec_done = 1;
-        undo_go(0);
-    }
     if (ui.save_key) {
         if (now - ui.save_at >= SAVE_HOLD) {
             k = ui.save_key - 1u;
@@ -1719,7 +1630,7 @@ static void lights(void)
     uint32_t i, k = 0, dk = 0, b = 1u << PB[ui.page];
     const uint32_t blink = plat_ms() >> 8 & 1u, db = 1u << B_HOME | 1u << B_EDIT | 1u << B_PLAY | 1u << B_FX | 1u << B_LFO
                    | 1u << B_GLO | 1u << B_SAVE | 1u << B_SEQ | 1u << B_ARP | 1u << B_SEL
-                   | 1u << B_ENV | (hist_at ? 1u << B_REC : 0u);
+                   | 1u << B_ENV;
     if (ui.saving && blink)
         b |= 1u << B_SAVE;
     if (ui.page == PG_PROG ? ui.pstep_all : ui.page == PG_RUN ? ui.step_all : ui.page == PG_ZOOM ? ui.osc_all : ui.all)
@@ -2157,7 +2068,7 @@ static void draw_zoom(void)
         const int me = ui.osc_all || i == ui.osc, alone = eng.solo == s + 1u, dim = eng.solo && !alone;
         const uint16_t hue = dim ? shade(HUE[ui.cl], 5) : me ? HUE[ui.cl] : shade(HUE[ui.cl], 11);
         const uint32_t wa = q->wave < DRONE_WAVES ? q->wave : c->wave_a, wb = q->wave < DRONE_WAVES ? q->wave : c->wave_b;
-        const int16_t *a = mem.tab[wa][2], *b = mem.tab[wb][2];
+        const int16_t *a = drone_tab(&mem, wa, 2), *b = drone_tab(&mem, wb, 2);
         const int32_t ct = osc_ct(c, i);
         char t[16];
         x = 1 + (int32_t)i * 40;
@@ -2729,7 +2640,20 @@ void app_backup_restored(void)
 int app_expect(const char *what, int *got)
 {
     uint32_t i;
-    if (!strcmp(what, "page")) *got = ui.page;
+    static drone_scene_t kept;                   /* "keep", then "back": the sound as it was, for a test to go on from */
+    static prog_t kept_prog;
+    if (!strcmp(what, "keep")) {
+        memset(&kept, 0, sizeof kept);
+        drone_scene_capture(&eng, &kept);
+        kept_prog = eng.prog;
+        *got = 1;
+    } else if (!strcmp(what, "back")) {
+        for (i = 0; i < DRONE_CLUSTERS; i++)     /* (what sounds goes on) */
+            kept.cluster[i].on = eng.edit[i].on;
+        drone_scene_recall(&eng, &kept, 0.3f);
+        eng.prog = kept_prog;
+        *got = 1;
+    } else if (!strcmp(what, "page")) *got = ui.page;
     else if (!strcmp(what, "cluster")) *got = ui.cl + 1;
     else if (!strcmp(what, "osc")) *got = ui.osc + 1;
     else if (!strcmp(what, "solo")) *got = eng.solo;
@@ -2751,7 +2675,6 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "saves")) *got = (int)ui.saves;
     else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
-    else if (!strcmp(what, "undos")) *got = hist_at;
     else if (!strcmp(what, "echo")) *got = (int)(drone_echo_ms(eng.extra.echo) + 0.5f);
     else if (!strncmp(what, "fadein", 6)) *got = (int)drone_fade_at(eng.motion[(what[6] - '1') & 7].fade_in, 0);
     else if (!strncmp(what, "fadeout", 7)) *got = (int)drone_fade_at(eng.motion[(what[7] - '1') & 7].fade_out, 1);

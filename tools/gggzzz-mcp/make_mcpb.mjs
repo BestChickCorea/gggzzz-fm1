@@ -24,7 +24,7 @@ const tools = JSON.parse(execFileSync(process.execPath, [here + 'server.mjs', '-
 writeFileSync(out + '/manifest.json', JSON.stringify({
   manifest_version: '0.3', name: 'gggzzz-fm1', display_name: 'GGGZZZ', version: pkg.version,
   description: 'Lets Claude play and shape the drones of an M-VAVE FM-1 running GGGZZZ, live over USB.',
-  long_description: 'With the FM-1 plugged in over USB (running GGGZZZ 0.19 or later), Claude can start and stop drones, put chords in them, set scales and progressions, change any control by name, play a line over the top, and undo. Changes are heard at once, and a scene is only saved when you ask.\n\nOn Windows, close the installer page while Claude works with the FM-1: one program at a time can use its MIDI port.',
+  long_description: 'With the FM-1 plugged in over USB (running GGGZZZ 0.19 or later), Claude can start and stop drones, put chords in them, set scales and progressions, change any control by name, and play a line over the top. Changes are heard at once, and a scene is only saved when you ask.\n\nOn Windows, close the installer page while Claude works with the FM-1: one program at a time can use its MIDI port.',
   author: { name: 'BestChickCorea' }, repository: { type: 'git', url: 'https://github.com/BestChickCorea/gggzzz-fm1' }, license: 'MPL-2.0', icon: 'icon.png',
   server: { type: 'node', entry_point: 'server/tools/gggzzz-mcp/server.mjs', mcp_config: { command: 'node', args: ['${__dirname}/server/tools/gggzzz-mcp/server.mjs'], env: {} } },
   tools, keywords: ['synthesizer', 'drone', 'FM-1', 'MIDI', 'sound design'],

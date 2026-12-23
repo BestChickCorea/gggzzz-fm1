@@ -12,7 +12,6 @@ const root = document.getElementById('gz');
 let gz = null, link = null, access = null, live = false, spec, values, scenes, state = null, osc = 0, busy = false, seen = '', dragging = null;
 const cells = new Map();                                       // place in the dump -> what shows it: [fn(value)]
 const waiting = new Map();                                     // place -> { c, a, b, value }: the newest, until sent
-let stepNext = true;
 const by = k => spec.find(c => c.key === k), at = (c, a, b) => c.at + a * c.b + b;
 
 /* ---- sending: one message under way at a time, each control's newest value in the next ---- */
@@ -27,15 +26,15 @@ async function pump() {
   busy = true;
   try {
     while (waiting.size) {
-      const list = [...waiting.values()], step = stepNext;
-      waiting.clear(); stepNext = false;
-      const got = await gz.set(list, step);
+      const list = [...waiting.values()];
+      waiting.clear();
+      const got = await gz.set(list);
       list.forEach((s, i) => { const p = at(s.c, s.a, s.b); if (!waiting.has(p)) { values[p] = got[i]; if (dragging !== p) paint(p); } });
     }
   } catch (e) { lost(e); }
   busy = false;
 }
-const ended = () => { stepNext = true; dragging = null; };
+const ended = () => { dragging = null; };
 const paint = p => { for (const f of cells.get(p) || []) f(values[p]); };
 const show = (p, f) => { if (!cells.has(p)) cells.set(p, []); cells.get(p).push(f); f(values[p]); };
 
@@ -53,7 +52,7 @@ function control(c, a, b, label, color) {
   if (c.choices) {
     const s = $('select', { className: 'gz-s' }, ...c.choices.map((t, i) => $('option', { value: i + c.lo }, t)));
     s.setAttribute('aria-label', label);
-    s.onchange = () => { stepNext = true; change(c, a, b, +s.value); ended(); };
+    s.onchange = () => { change(c, a, b, +s.value); ended(); };
     show(p, v => { s.value = v; });
     return s;
   }
@@ -85,7 +84,7 @@ const group = (title, ...kids) => { const g = $('div', {}, $('div', { className:
 /* ---- what isn't a value: done after what is still being sent ---- */
 async function act(...args) {
   if (!live) return;
-  try { await gz.act(...args); seen = ''; stepNext = true; } catch (e) { gz.lost ? lost(e) : say(e.message, true); }
+  try { await gz.act(...args); seen = ''; } catch (e) { gz.lost ? lost(e) : say(e.message, true); }
 }
 const button = (t, f, cls = 'plain') => { const b = $('button', { type: 'button', className: cls }, t); b.onclick = f; return b; };
 
@@ -102,19 +101,18 @@ function shell() {
 function build() {
   cells.clear(); ui.body.replaceChildren();
   ui.levels = []; ui.steps = []; ui.chords = [];
-  /* scenes, undo, save, panic */
+  /* scenes, save, panic */
   ui.scenes = Array.from({ length: 8 }, (_, i) => button('', () => act('scene', i)));
   const saveNow = saver();
-  ui.undo = button('Undo', () => act('undo')); ui.redo = button('Redo', () => act('redo'));
   ui.save = button('Save…', saveNow);
-  const bar = $('div', { className: 'gz-bar' }, $('div', { className: 'gz-scenes', role: 'group', ariaLabel: 'Scenes' }, ...ui.scenes), $('span', { className: 'gap' }), $('div', { className: 'gz-acts' }, ui.undo, ui.redo, ui.save, button('Panic', () => act('panic'), '')));
+  const bar = $('div', { className: 'gz-bar' }, $('div', { className: 'gz-scenes', role: 'group', ariaLabel: 'Scenes' }, ...ui.scenes), $('span', { className: 'gap' }), $('div', { className: 'gz-acts' }, ui.save, button('Panic', () => act('panic'), '')));
 
   /* the eight drones */
   const on = by('drone.on');
   const heads = Array.from({ length: 8 }, (_, d) => {
     const meter = $('i'), b = $('button', { type: 'button', className: 'gz-on' }, `${d + 1}`, meter);
     b.style.setProperty('--k', `var(--c${d})`); b.setAttribute('aria-label', `Drone ${d + 1} sounds`);
-    b.onclick = () => { stepNext = true; put(on, d, 0, values[at(on, d, 0)] ? 0 : 1); ended(); };
+    b.onclick = () => { put(on, d, 0, values[at(on, d, 0)] ? 0 : 1); ended(); };
     show(at(on, d, 0), v => b.setAttribute('aria-pressed', !!v));
     ui.levels.push(meter);
     return b;
@@ -149,7 +147,7 @@ function build() {
       b.style.setProperty('--k', `var(--c${d})`); b.setAttribute('aria-label', `Drone ${d + 1} struck on step ${i + 1}`);
       b.onclick = () => {
         const v = values[at(hs, d, 0)] ^ 1 << i, am = by('strike.amount');
-        stepNext = true; put(hs, d, 0, v);
+        put(hs, d, 0, v);
         if (v >> i & 1 && !values[at(am, d, 0)]) { put(am, d, 0, 127); if (!values[at(on, d, 0)]) put(on, d, 0, 1); }     /* (as on the FM-1: the first makes it a struck one) */
         ended();
       };
@@ -216,7 +214,7 @@ function oscs(pick) {
 }
 function scale() {
   const c = by('scale.notes');
-  const keys = NOTES.map((n, i) => { const b = button(n, () => { const v = values[c.at] ^ 1 << i; if (v) { stepNext = true; put(c, 0, 0, v); ended(); seen = ''; } }); b.setAttribute('aria-label', `${n} in the scale`); return b; });
+  const keys = NOTES.map((n, i) => { const b = button(n, () => { const v = values[c.at] ^ 1 << i; if (v) { put(c, 0, 0, v); ended(); seen = ''; } }); b.setAttribute('aria-label', `${n} in the scale`); return b; });
   show(c.at, v => keys.forEach((b, i) => b.setAttribute('aria-pressed', !!(v >> i & 1))));
   return group('Scale', row('scale.kind'), row('scale.key'), row('scale.chords', 'Chords stay'), $('div', { className: 'gz-keys', role: 'group', ariaLabel: 'Notes of the scale' }, ...keys),
     $('div', { className: 'gz-line', style: 'margin-top:8px' }, button('Move every drone into the scale', () => act('snap'))));
@@ -253,7 +251,6 @@ async function follow() {
       ui.chords.forEach((e, i) => e.classList.toggle('gz-now', !!some && i === state.prog));
       ui.scenes.forEach((b, i) => b.setAttribute('aria-pressed', i === state.scene));
       ui.hits.forEach((r, d) => r.forEach((b, i) => b.classList.toggle('gz-at', i === state.hitAt[d])));
-      ui.undo.disabled = !state.canUndo; ui.redo.disabled = !state.canRedo;
       ui.punches.forEach((b, i) => b.setAttribute('aria-pressed', !!(state.punch >> i & 1)));
       if (state.hash !== seen && !waiting.size && dragging === null) {
         await gz.read();
@@ -283,7 +280,7 @@ async function connect() {
     say('Reading its controls…');
     try { gz = await new Gz(link).open(1500); } catch (e) { link.close(); throw new Error(/did not answer/.test(e.message) ? `This FM-1 runs ${found[0].firmware}, from before it could be controlled from here. Install the newest version on the Install tab.` : e.message); }
     spec = gz.controls; values = Int16Array.from(gz.values); scenes = await gz.scenes(); state = await gz.state(); seen = '';
-    live = true; waiting.clear(); stepNext = true; busy = false;
+    live = true; waiting.clear(); busy = false;
     build();
     was = true; ui.connect.hidden = true; say(`Connected: GGGZZZ ${gz.version}. What you move is heard at once. A sound is only kept when you save it.`);
     follow();
