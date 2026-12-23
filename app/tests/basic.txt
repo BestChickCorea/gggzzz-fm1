@@ -369,7 +369,7 @@ expect second 0
 tap GLO
 wait 60
 expect page 5
-expect second 0
+expect second 1
 tap GLO
 wait 60
 expect page 5
@@ -396,6 +396,9 @@ tap ENV
 wait 60
 expect page 7
 expect second 1
+tap ENV
+wait 60
+expect page 10
 tap ENV
 wait 60
 expect page 7
@@ -1294,3 +1297,154 @@ expect others 100
 expect sung1 48
 expect root 0
 expect on 15
+# SCALE: C major; keys toggle notes; what each kind of note does in it. Roots by knob stay free
+key 25 down 100 0
+wait 60
+key 25 up
+wait 5000
+key 14 down 100 0
+wait 60
+key 14 up
+wait 5000
+tap GLO
+wait 60
+tap GLO
+wait 60
+expect scale 4095
+turn K1 1
+wait 500
+expect scalen 1
+expect scale 2741
+turn K2 2
+wait 500
+expect key 2
+expect scale 2774
+turn K2 -2
+wait 500
+key 17 down 100 0
+wait 60
+key 17 up
+wait 100
+expect scalen 15
+expect scale 3765
+key 17 down 100 0
+wait 60
+key 17 up
+wait 100
+expect scale 2741
+expect on 15
+turn K1 -14
+wait 2500
+expect scalen 1
+# CHORD: MAJOR on D is D minor
+tap SEQ
+wait 60
+turn SELECT 9
+wait 1000
+turn K3 -1
+wait 500
+turn K1 -20
+wait 2000
+turn K2 -3
+wait 1000
+expect each 0
+expect chord 0
+key 9 down 100 0
+wait 60
+key 9 up
+wait 2500
+expect root1 200
+tap HOME
+wait 60
+turn SELECT -9
+wait 1000
+expect cluster 1
+expect sung1 50
+expect sung2 53
+expect sung3 57
+turn K1 1
+wait 500
+expect root 300
+tap REC
+wait 500
+# OSC ZOOM: a key goes to the nearest; OFFSET goes from note to note
+tap EDIT
+wait 60
+expect page 1
+tap SEL
+wait 60
+turn SELECT -47
+wait 4500
+key 8 down 100 0
+wait 60
+key 8 up
+wait 100
+expect osc_all 0
+expect osc 1
+expect scalen 1
+expect note1 0
+turn K1 1
+wait 500
+expect note1 200
+turn K1 1
+wait 500
+expect note1 400
+# SOLO: no wrong notes
+tap PLAY
+wait 60
+tap PLAY
+wait 60
+key 10 down 100 0
+wait 200
+expect leadct 200
+key 10 up
+wait 200
+# the runner: steps set one at a time or all together; its pitch lane goes by the scale
+tap ENV
+wait 60
+tap ENV
+wait 60
+tap ENV
+wait 60
+expect page 10
+turn K1 20
+wait 1000
+expect lane01 20
+turn SELECT 1
+wait 500
+expect step 2
+turn K1 -10
+wait 1000
+expect lane02 -10
+tap SEL
+wait 60
+expect stepall 1
+turn K1 5
+wait 1000
+expect lane01 25
+expect lane02 -5
+expect lane08 5
+turn PRESET 3
+wait 500
+turn K1 2
+wait 1000
+expect lane31 2
+expect lane38 2
+expect on 15
+tap SEL
+wait 60
+expect stepall 0
+tap HOME
+wait 60
+# (E and two notes of C major up is G)
+turn SELECT -9
+wait 1000
+expect sung1 55
+# SNAP ALL, and OFF gives everything back but leaves the notes
+tap GLO
+wait 60
+tap GLO
+wait 60
+turn K1 -1
+wait 500
+expect scale 4095

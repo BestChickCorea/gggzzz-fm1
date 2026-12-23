@@ -138,6 +138,33 @@ static void osc_aim(const cluster_t *c, uint32_t i, float spread, float *oct, fl
     *pan = (float)o->pan * (1.0f / 64.0f) + PLACE[i] * (float)c->width * U7;
 }
 
+/* the scale. A note's place in it: C4 is 0, and C is bit 0 */
+static int in_scale(const drone_t *d, int32_t st) { return d->scale >> ((uint32_t)(st + 1200) % 12u) & 1u; }
+int32_t drone_snap(const drone_t *d, int32_t st)
+{
+    int32_t i;
+    for (i = 0; i < 7; i++) {
+        if (in_scale(d, st - i))
+            return st - i;
+        if (in_scale(d, st + i))
+            return st + i;
+    }
+    return st;
+}
+int32_t drone_walk(const drone_t *d, int32_t st, int32_t n)
+{
+    const int32_t way = n < 0 ? -1 : 1;
+    if (!n || !(d->scale & 0xFFFu))
+        return st;
+    st = drone_snap(d, st);
+    for (n *= way; n > 0; n--)
+        do
+            st += way;
+        while (!in_scale(d, st));
+    return st;
+}
+static int32_t semis(int32_t ct) { return (ct + 12050) / 100 - 120; }      /* the nearest, below nought too */
+
 /* a slow wave, -1 .. 1; r is where the random one stands */
 static float wave_at(uint32_t shape, float t, float r)
 {
@@ -234,6 +261,15 @@ static void control_gaps(drone_t *d)
     for (i = k = 0, c->down = 0; i < DRONE_CLUSTERS; i++)   /* the pattern goes over the drones that are on, whichever they are */
         if (on >> i & 1u)
             c->down |= (down >> k++ & 1u) << i;
+    {   /* the runner, by the same clock */
+        const uint32_t e = m->every < 6u ? m->every : 5u, steps = DRONE_STEPS_AT(m->steps) & 15u;
+        c->run = (c->step >> e) % (steps ? steps : 8u) & 7u;
+        tau = (float)m->smooth * U7;
+        tau = 0.004f + tau * tau * 0.4f * len * (float)(1u << e);
+        c->run_k = 0.002f / (0.002f + tau);
+        for (i = 0; i < 3u; i++)
+            c->run_v[i] += ((float)m->lane[i][c->run] * (1.0f / 64.0f) - c->run_v[i]) * c->run_k;
+    }
     tau = (float)m->swell * U7;
     c->duck_in = 0.002f / (0.006f + 0.03f * tau);           /* down in 4 ms or more: no click */
     tau = 0.004f + tau * tau * 0.45f * len;
@@ -333,6 +369,7 @@ static void control_cluster(drone_t *d, uint32_t n)
         amp = fm_maxf(amp, 1.0f);
     c->out->cluster[n].pm = (int16_t)(fm_minf(pm, 1.0f) * 32767.0f);
 
+    const int32_t walk = d->lead == n + 1u ? 0 : (x > 0.5f ? &d->other_moves : &d->moves)->lane[LANE_PITCH][c->run];
     w = x > 0.5f ? b : a;                                   /* waves can't be half one and half another: the nearer's */
     for (i = 0; i < DRONE_OSCS; i++) {
         const uint32_t s = n * DRONE_OSCS + i;
@@ -355,6 +392,14 @@ static void control_cluster(drone_t *d, uint32_t n)
         l = vol * (0.7071f - 0.5f * pan - 0.2071f * pan * pan);         /* equal power, within 0.4 dB */
         r = vol * (0.7071f + 0.5f * pan - 0.2071f * pan * pan);
         c->oct[s] += (oct - c->oct[s]) * k;
+        {   /* the runner's pitch lane: so many notes of the scale from where this one is, so chords stay chords of the scale */
+            float to = 0.0f;
+            if (walk) {
+                const int32_t st = semis((int32_t)(oct * 1200.0f + 60000.5f) - 60000);
+                to = (float)(drone_walk(d, st, walk) - st) * (1.0f / 12.0f);
+            }
+            c->run_at[s] += (to - c->run_at[s]) * c->run_k;
+        }
         c->gl[s] += (l - c->gl[s]) * k;
         c->gr[s] += (r - c->gr[s]) * k;
 
@@ -365,7 +410,7 @@ static void control_cluster(drone_t *d, uint32_t n)
             (void)rnd(c);
         c->drift[s] += (c->drift_to[s] - c->drift[s]) * 0.0015f;
 
-        oct = c->oct[s] + bend + c->drift[s] * c->master[6] * (15.0f / 1200.0f) + swarm * 0.09f * SCATTER[i];
+        oct = c->oct[s] + c->run_at[s] + bend + c->drift[s] * c->master[6] * (15.0f / 1200.0f) + swarm * 0.09f * SCATTER[i];
         f = INC_C4 * fm_exp2f(fm_clampf(oct, -7.0f, 5.0f));
         t->inc = (uint32_t)f;                               /* 5 octaves over C4 is 8.4 kHz: under 2^30 */
         /* the fullest table with no harmonic past half the sample rate; it goes back up only with 6 % to spare */
@@ -463,7 +508,7 @@ static void control_master(drone_t *d)
                 c->sweep_r[i] = rnd(c);
             v = wave_at(w->shape, (float)(c->sweep[i] >> 8) * (1.0f / 16777216.0f), c->sweep_r[i]);
             c->sweep_v[i] += (v - c->sweep_v[i]) * 0.08f;
-            reach[i] = fm_minf(((float)m->to[i] + ((float)o->to[i] - (float)m->to[i]) * c->blend) * all, 1.0f) * 0.5f * c->sweep_v[i];
+            reach[i] = (i < 3u ? c->run_v[i] * 0.5f : 0.0f) + fm_minf(((float)m->to[i] + ((float)o->to[i] - (float)m->to[i]) * c->blend) * all, 1.0f) * 0.5f * c->sweep_v[i];
         }
     }
     for (i = 0; i < 2u; i++) {
@@ -1011,7 +1056,7 @@ void drone_midi(drone_t *d, uint32_t st, uint32_t d1, uint32_t d2)
             d->midi_held++;
         if (d->midi_mode == MIDI_POLY_LATCH) {              /* each note takes the next cluster, and stays */
             cluster_t *c = &d->edit[d->midi_next % DRONE_CLUSTERS];
-            c->root_ct = (int16_t)clamp_ct(((int32_t)d1 - 60) * 100);
+            c->root_ct = (int16_t)clamp_ct(drone_snap(d, (int32_t)d1 - 60) * 100);
             c->on = 1;
             d->midi_next = (uint8_t)((d->midi_next + 1u) % DRONE_CLUSTERS);
         } else {
@@ -1085,6 +1130,56 @@ static int32_t chord_voice(const chord_t *c, const int8_t *a, int just, int32_t 
     return just ? PURE[t % 12] : 0;
 }
 
+/* a chord's voice over a note, as the scale leaves it: moved, it's a keyboard's semitone again */
+static int32_t voice_at(const drone_t *d, int32_t note, const chord_t *c, const int8_t *a, int just, int32_t *st)
+{
+    const int32_t ct = chord_voice(c, a, just, st), was = *st;
+    if (d->scale_chords)
+        *st = drone_snap(d, note + was) - note;
+    return *st == was ? ct : 0;
+}
+uint32_t drone_chord_mask_at(const drone_t *d, int32_t note, uint32_t c)
+{
+    uint32_t i, m = 0;
+    int32_t st;
+    for (i = 0; i < CHORD[c % DRONE_CHORDS].n; i++) {
+        st = CHORD[c % DRONE_CHORDS].t[i];
+        st = d->scale_chords ? drone_snap(d, note + st) - note : st;
+        m |= 1u << ((uint32_t)(st + 24) % 12u);
+    }
+    return m;
+}
+const char *drone_chord_name_at(const drone_t *d, int32_t note, uint32_t c)
+{
+    const uint32_t m = drone_chord_mask_at(d, note, c);
+    uint32_t i;
+    if (m == drone_chord_mask(c))
+        return CHORD[c % DRONE_CHORDS].name;
+    for (i = 0; i < DRONE_CHORDS; i++)                      /* what it has become, if that has a name */
+        if (m == drone_chord_mask(i))
+            return CHORD[i].name;
+    return "IN SCALE";
+}
+void drone_snap_all(drone_t *d)
+{
+    uint32_t n, i;
+    for (n = 0; n < DRONE_CLUSTERS; n++) {
+        cluster_t *c = &d->edit[n];
+        const int32_t was = semis(c->root_ct), now = drone_snap(d, was);
+        for (i = 0; i < DRONE_OSCS && !c->spread; i++) {    /* (with a spread, the table's shape stays) */
+            osc_param_t *o = &c->osc[i];
+            const int32_t st = was + o->offset_st, to = drone_snap(d, st);
+            int32_t off = to - now;
+            off = off > 24 ? off - 12 : off < -24 ? off + 12 : off;
+            o->offset_st = (int8_t)off;
+            if (to != st)
+                o->fine_ct = 0;
+        }
+        if (now != was)
+            c->root_ct = (int16_t)clamp_ct(now * 100);
+    }
+}
+
 void drone_glide(drone_t *d, float seconds)
 {
     d->morph_k = tau_k(seconds * 0.25f);
@@ -1096,7 +1191,8 @@ void drone_chord_all(drone_t *d, int32_t note, uint32_t chord, uint32_t voicing,
     uint32_t n;
     int32_t st, ct;
     for (n = 0; n < DRONE_CLUSTERS; n++) {
-        ct = chord_voice(&CHORD[chord % DRONE_CHORDS], VOICE[voicing % DRONE_VOICINGS][n], just, &st) + (note + st) * 100;
+        ct = voice_at(d, note, &CHORD[chord % DRONE_CHORDS], VOICE[voicing % DRONE_VOICINGS][n], just, &st);
+        ct += (note + st) * 100;
         while (ct > DRONE_ROOT_MAX)
             ct -= 1200;
         while (ct < DRONE_ROOT_MIN)
@@ -1111,9 +1207,10 @@ void drone_chord_inside(drone_t *d, uint32_t n, int32_t note, uint32_t chord, ui
     uint32_t i;
     int32_t st, ct;
     c->root_ct = (int16_t)clamp_ct(note * 100);
+    d->moves.chords |= (uint8_t)(1u << n % DRONE_CLUSTERS);
     c->spread = 0;                                          /* the table steps aside: the offsets are the chord */
     for (i = 0; i < DRONE_OSCS; i++) {
-        ct = chord_voice(&CHORD[chord % DRONE_CHORDS], VOICE6[voicing % DRONE_VOICINGS][i], just, &st);
+        ct = voice_at(d, note, &CHORD[chord % DRONE_CHORDS], VOICE6[voicing % DRONE_VOICINGS][i], just, &st);
         while (st > 24)
             st -= 12;
         c->osc[i].offset_st = (int8_t)st;
@@ -1126,6 +1223,9 @@ int drone_chord_out(drone_t *d, uint32_t n, uint32_t spread)
     cluster_t *c = &d->edit[n % DRONE_CLUSTERS];
     uint32_t k, i;
     int32_t st, ct;
+    const uint8_t mine = (uint8_t)(1u << n % DRONE_CLUSTERS);
+    const int known = d->moves.chords & mine;               /* (put there by a scale it may not be any table's) */
+    d->moves.chords &= (uint8_t)~mine;
     for (k = 0; k < DRONE_CHORDS * DRONE_VOICINGS * 2u; k++) {      /* only offsets that are a chord's: anyone's own stay */
         for (i = 0; i < DRONE_OSCS; i++) {
             ct = chord_voice(&CHORD[k / (DRONE_VOICINGS * 2u)], VOICE6[k / 2u % DRONE_VOICINGS][i], (int)(k & 1u), &st);
@@ -1134,7 +1234,7 @@ int drone_chord_out(drone_t *d, uint32_t n, uint32_t spread)
             if (c->osc[i].offset_st != st || c->osc[i].fine_ct != ct)
                 break;
         }
-        if (i < DRONE_OSCS)
+        if (i < DRONE_OSCS && !known)
             continue;
         for (i = 0; i < DRONE_OSCS; i++)
             c->osc[i].offset_st = c->osc[i].fine_ct = 0;
@@ -1274,7 +1374,9 @@ void drone_scene_factory(uint32_t i, drone_scene_t *s)
         }
     }
     {
-        moves_t v = {0, 0, 0, 0, 0, 0, {0, 0, 0, 0}, 0};
+        moves_t v;
+        for (n = 0; n < sizeof v; n++)
+            ((uint8_t *)&v)[n] = 0;
         copy(&v.rate, SWEEP[i % DRONE_SCENES], 6);
         moves_put(s, &v);
     }
@@ -1315,11 +1417,16 @@ int drone_scene_valid(const drone_scene_t *s)
         moves_t v;
         const uint8_t *b = (const uint8_t *)&v;
         moves_get(&v, s);
-        for (i = 0; i < DRONE_MOVES; i++)
+        for (i = 0; i < 11u; i++)
             if (b[i] > 127u)
                 return 0;
-        if (v.kind >= DRONE_GAPS || v.shape >= DRONE_SHAPES)
+        if (v.kind >= DRONE_GAPS || v.shape >= DRONE_SHAPES || v.smooth > 127u || v.steps > 8u || v.every > 5u)
             return 0;
+        for (i = 0; i < 32u; i++) {
+            const int32_t most = i < 24u ? 64 : DRONE_LANE_NOTES, at = v.lane[i / 8u][i % 8u];
+            if (at < -most || at > most)
+                return 0;
+        }
     }
     if (s->room.mix > 127u || s->room.decay > 127u || s->room.shimmer > 127u || s->room.kind >= DRONE_SHIMS || s->room.tone > 127u)
         return 0;
@@ -1385,7 +1492,11 @@ void drone_mutate(drone_t *d)
     static const int8_t TO[8] = {-12, -5, 0, 0, 3, 4, 7, 12};
     static uint32_t r = 0x1234567u;
     r = r * 1664525u + 1013904223u + d->ctl.seq;
-    d->edit[(r >> 13) % DRONE_CLUSTERS].osc[1u + (r >> 21) % (DRONE_OSCS - 1u)].offset_st = TO[(r >> 27) & 7u];
+    {
+        cluster_t *c = &d->edit[(r >> 13) % DRONE_CLUSTERS];
+        const int32_t root = semis(c->root_ct);
+        c->osc[1u + (r >> 21) % (DRONE_OSCS - 1u)].offset_st = (int8_t)(drone_snap(d, root + TO[(r >> 27) & 7u]) - root);
+    }
 }
 
 void drone_init(drone_t *d, drone_mem_t *mem)
@@ -1425,6 +1536,7 @@ void drone_init(drone_t *d, drone_mem_t *mem)
     drone_set_release(d, 0.8f);
     drone_set_lead(d, 0.0f, 0.5f);
     d->ctl.under = 1.0f;
+    d->scale = 0xFFFu;
     d->fx.time = 300.0f * DRONE_SR * 0.001f;
     for (i = 0; i < 4u; i++)
         drone_control_tick(d);                              /* two whole frames: the first claim finds one */

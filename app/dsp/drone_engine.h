@@ -155,8 +155,16 @@ typedef struct {
     uint8_t rate;                           /* the sweep: as motion_t.rate, 1 .. 127; 0 = never set */
     uint8_t to[4];                          /* cutoff, resonance, fold, vowel: 0 .. 127 */
     uint8_t shape;                          /* SHAPE_* */
+    int8_t lane[4][8];                      /* the runner: eight steps each for cutoff, resonance, fold (-64 .. 63) and pitch (-14 .. 14 notes of the scale) */
+    uint8_t smooth;                         /* from step to step: 0 at once .. 127 all the way */
+    uint8_t steps;                          /* 1 .. 8 of them; 0 = never set: 8 */
+    uint8_t every;                          /* each lasts 1 << every of the gaps' steps, 0 .. 5 */
+    uint8_t chords;                         /* a bit for each drone with a chord inside */
 } moves_t;
-#define DRONE_MOVES 11u
+enum { LANE_CUTOFF, LANE_RESO, LANE_FOLD, LANE_PITCH, DRONE_LANES };
+#define DRONE_LANE_NOTES 14
+#define DRONE_STEPS_AT(v) ((v) ? (v) : 8u)
+#define DRONE_MOVES 47u
 #define DRONE_SPEED_AT(v) ((v) ? (v) : 64u)
 #define DRONE_LEN_AT(v) ((v) ? (v) : 64u)
 #define DRONE_SWEEP_AT(v) ((v) ? (v) : 34u)
@@ -186,7 +194,7 @@ typedef struct {
     motion_t motion[DRONE_CLUSTERS];
     room_t room;
 } drone_scene_t;                            /* 480 bytes: full. moves_t lies in the oscillators' spare bytes (osc[].rsv), a byte in each of
-                                             * the first eleven: nought in every scene before 0.15, and nought is off */
+                                             * the first 47: nought in every scene before 0.15, and nought is off */
 
 /* ----------------------------------------- the hand-off: control to render --- */
 /* One oscillator's targets: all the audio side needs, already converted. */
@@ -345,6 +353,8 @@ typedef struct {                            /* the control step's own */
     uint32_t step;                          /* the gaps' clock: which step, and how far into it */
     float lead_at, lead_push, under;        /* SOLO: where the drone's pitch is against its root, octaves; the pressure; what's left of the others */
     uint32_t lead_was;                      /* the drone lead_at is for: it slides home when it's let go */
+    uint32_t run;                           /* the runner's step, 0 .. 7 */
+    float run_v[3], run_k, run_at[DRONE_NOSC];      /* its lanes on their way; each oscillator's shift, octaves */
     float beat, dip, duck[DRONE_CLUSTERS], duck_in, duck_out;    /* how deep; each drone's, 0 .. 1; how fast it goes and comes */
     uint32_t down;                          /* a bit for each drone that's dropped now */
     uint32_t ticks, clk_age;                /* a MIDI clock's, and control steps since the last */
@@ -384,6 +394,8 @@ typedef struct {
     uint8_t lead;                           /* SOLO: 0, or 1 + the drone the keys play as a melody, over the others */
     uint8_t lead_on, lead_press;            /* a key is down; how hard, 0 .. 127: towards wave B */
     uint8_t lead_duck;                      /* how far the others go down for it: 0 not .. 127 to nothing */
+    uint8_t scale_chords;                   /* chords keep to the scale, too */
+    uint16_t scale;                         /* the notes there are: a bit each, C .. B; 0xFFF all */
     int16_t lead_ct;                        /* its note, cents from C4; the drone's own root stays as it is */
     float lead_glide_k, lead_release_k;
     uint8_t shed;                           /* oscillators given up in each cluster, 0 .. 3 (overload) */
@@ -435,6 +447,11 @@ float drone_echo_ms(uint32_t v);
 #define DRONE_TONE_AT(v) ((v) ? (v) : 64u)
 float drone_decay_s(uint32_t v);
 const char *drone_shim_name(uint32_t kind);
+int32_t drone_snap(const drone_t *d, int32_t st);       /* the scale's nearest note to st, semitones from C4 (between two: the lower) */
+int32_t drone_walk(const drone_t *d, int32_t st, int32_t n);     /* n notes of the scale up from it, or down */
+void drone_snap_all(drone_t *d);        /* every root to the scale, and every oscillator that has a note of its own */
+uint32_t drone_chord_mask_at(const drone_t *d, int32_t note, uint32_t chord);     /* as drone_chord_mask, as the scale leaves it there */
+const char *drone_chord_name_at(const drone_t *d, int32_t note, uint32_t chord);
 void drone_set_lead(drone_t *d, float glide, float release);     /* seconds */
 float drone_level(const drone_t *d, uint32_t n);        /* how much of a drone sounds now, 0 .. 1, without a held key's swell */
 void drone_clock(drone_t *d, uint32_t st);      /* MIDI 0xF8 clock, 0xFA start, 0xFB continue, 0xFC stop: from the control step's interrupt */

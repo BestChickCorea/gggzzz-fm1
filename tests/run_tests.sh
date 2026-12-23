@@ -8,6 +8,6 @@ F="-O2 -ffp-contract=off -std=gnu99 -Wall -Wextra -Iapp/dsp -Ibase/include app/d
 cc $F tests/handoff_test.c -lpthread -o build/handoff && build/handoff
 cc $F tests/engine_test.c -lm -o build/engine && build/engine
 python3 base/tools/build.py app --host >build/host.log 2>&1 || { grep -E '^ *FAIL|error' build/host.log; echo "the host build or its panel tests failed: build/host.log"; exit 1; }
-out=$(app/build/host/gggzzz_host app/tests/basic.txt app/build/host/basic 2>&1; app/build/host/gggzzz_host app/tests/quiet.txt app/build/host/basic 2>&1)
+out=$(app/build/host/gggzzz_host app/tests/basic.txt app/build/host/basic 2>&1 || true; app/build/host/gggzzz_host app/tests/quiet.txt app/build/host/basic 2>&1 || true)
 echo "$out" | grep "^FAIL" && exit 1
 echo "host simulator: $(echo "$out" | grep -c '^  ok') checks passed"

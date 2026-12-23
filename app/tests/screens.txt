@@ -167,3 +167,54 @@ key 9 down 100 0
 wait 1200
 shot screen-soloplay.png
 key 9 up
+# the runner and the scale
+tap ENV
+wait 60
+tap ENV
+wait 60
+tap ENV
+wait 60
+turn PRESET -3
+wait 300
+turn K1 20 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 -30 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 44 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 10 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 -14 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 60 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 -50 60
+wait 200
+turn SELECT 1
+wait 200
+turn K1 30 60
+wait 200
+turn SELECT 1
+wait 200
+shot screen-runner.png
+tap GLO
+wait 60
+tap GLO
+wait 60
+turn K1 4
+wait 500
+turn K2 2
+wait 1200
+shot screen-scale.png
