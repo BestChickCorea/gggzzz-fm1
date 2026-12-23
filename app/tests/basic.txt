@@ -404,19 +404,31 @@ expect cutoff 80
 tap FX
 wait 60
 expect second 1
+expect reverb 52
 turn K1 9
 wait 1000
-turn K2 -5
+turn K3 12
 wait 1000
-turn K3 -100
+turn PRESET 2
 wait 1000
+turn ALGO -5
+wait 1000
+expect reverb 61
+expect shimmer 12
+expect shimkind 2
+expect grain 5
 tap FX
 wait 60
+turn PRESET 9
+wait 1000
+turn ALGO -100
+wait 1000
 expect chorus 59
-expect grain 5
 expect echo 20
 expect cutoff 80
 # PRESETS and ALGORITHM do nothing where the page doesn't show them
+tap ENV
+wait 60
 turn PRESET 1
 wait 1000
 turn ALGO 1

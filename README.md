@@ -6,10 +6,10 @@ endorsed by M-VAVE. MPL-2.0.
 
 **Play it in your browser: https://bestchickcorea.github.io/gggzzz-fm1/**
 
-**Status: 0.13-dev. Not yet run on a real FM-1.**
+**Status: 0.14-dev, a development version. It runs on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
-browser. Until this has run on real hardware, install it only with a backup of the FM-1, and at your own risk.
+browser. Back up your FM-1 before you install it; it's at your own risk.
 
 Clone it with `--recursive`: fm1-base is a submodule.
 
@@ -48,10 +48,12 @@ whole sound, a setting). `LAYOUT` says where each page puts them. Add a control 
 | Control at 500 Hz on Core 0 | The same, as half the clusters on each 1 kHz tick | It shares its interrupt with the key scan, so each visit is short |
 | Black keys C#1 .. C#3 | F#3 .. F#5, in the same order | The FM-1's keys run F3 to G5 |
 | Pressure on every key | On the lowest 20 (F3 to C5) | The top seven have no analogue reading. Every pressure control sits on the lower 20 |
-| 24-48 single-note MIDI slots | Not yet | Left for after the first hardware test |
+| 24-48 single-note MIDI slots | Not yet | For a later version |
 
-## Load (estimated, not measured)
+## Load
 
-From the compiled loops and the instruction costs in pi32v2-isa's `docs/LLVM.md`: about 90 cycles an oscillator a sample, of the
-8,160 a core has at 360 MHz. That is roughly 40 % of CPU1 (36 oscillators), about 30 % of CPU0 (12 and the effects), and
-75-80 % on one core alone. The screen's top right shows the real figure for CPU0's render.
+Measured on an FM-1 with 0.13, CPU0's render as the screen shows it, on two cores: 37 % in Gamelan Fog, 48 % with all eight drones,
+chorus, and Ring, Swarm and Freeze held. The reverb came after that. On a computer it adds about a tenth to the engine's work.
+
+The reverb (`fx_room`) is an eight-line feedback delay network at half the rate, in 36 KB; the shimmer reads its tail back at another speed
+and feeds it in again.

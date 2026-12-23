@@ -91,6 +91,8 @@ static void build_tables(drone_mem_t *m)
         m->echo.side[0][i] = m->echo.side[1][i] = 0;
     for (i = 0; i < DRONE_CHORUS; i++)
         m->cl[i] = m->cr[i] = 0.0f;
+    for (i = 0; i < ROOM_MEM; i++)
+        m->room[i] = 0;
 }
 
 /* ------------------------------------------------------------ control step --- */
@@ -102,6 +104,12 @@ static float rnd(drone_ctl_t *c)            /* -1 .. 1 */
     return (float)(int32_t)c->rng * (1.0f / 2147483648.0f);
 }
 float drone_rate_hz(uint32_t rate) { return 0.01f * fm_exp2f((float)rate * (9.6439f / 127.0f)); }
+float drone_decay_s(uint32_t v) { return 0.4f * fm_exp2f((float)(DRONE_DECAY_AT(v) - 1u) * (6.2288f / 126.0f)); }
+const char *drone_shim_name(uint32_t kind)
+{
+    static const char *const N[DRONE_SHIMS] = {"OCTAVE", "FIFTH", "OCT+5TH", "2 OCTAVES", "DOWN", "UP+DOWN"};
+    return N[kind % DRONE_SHIMS];
+}
 float drone_echo_ms(uint32_t v) { return 20.0f * fm_exp2f((float)(DRONE_ECHO_AT(v) - 1u) * (5.16993f / 126.0f)); }
 /* seconds to 98 % of the way */
 static const float FADE_S[DRONE_FADES] = {0.05f, 0.1f, 0.2f, 0.4f, 0.7f, 1.3f, 2.5f, 5.0f, 10.0f, 20.0f, 40.0f, 60.0f};
@@ -262,6 +270,43 @@ static void bandpass(float hz, float q, float *k, float *a1, float *a2, float *a
     *a3 = g * *a2;
 }
 
+/* the reverb's lines, in samples at half the rate (primes); the diffusers' after them */
+static const uint16_t ROOM_LEN[ROOM_LINES] = {1193, 1423, 1667, 1901, 2203, 2531, 2887, 3271};
+static const uint16_t ROOM_DLEN[ROOM_DIFF] = {211, 293, 229, 317};
+
+static void control_room(drone_t *d, master_target_t *t, float k)
+{
+    drone_ctl_t *c = &d->ctl;
+    const room_t *a = &d->room, *b = &d->other_room;
+    const float to[4] = {
+        (float)a->mix + ((float)b->mix - (float)a->mix) * c->blend,
+        (float)DRONE_DECAY_AT(a->decay) + ((float)DRONE_DECAY_AT(b->decay) - (float)DRONE_DECAY_AT(a->decay)) * c->blend,
+        (float)a->shimmer + ((float)b->shimmer - (float)a->shimmer) * c->blend,
+        (float)DRONE_TONE_AT(a->tone) + ((float)DRONE_TONE_AT(b->tone) - (float)DRONE_TONE_AT(a->tone)) * c->blend};
+    float s, g, sum = 0.0f;
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+        c->room[i] += (to[i] * U7 - c->room[i]) * k;
+    t->room = c->room[0] < 0.002f ? 0.0f : c->room[0];
+    if (d->punch[PUNCH_PANIC])
+        c->hush = DRONE_CTL_HZ * 2;
+    else if (c->hush)
+        c->hush--;
+    s = 0.4f * fm_exp2f((c->room[1] * 127.0f - 1.0f) * (6.2288f / 126.0f));
+    if (c->hush)
+        s = fm_minf(s, 0.8f);
+    s = -9.96578f * 2.0f / (DRONE_SR * s);                  /* -60 dB in s seconds: octaves of gain a sample */
+    for (i = 0; i < ROOM_LINES; i++) {
+        t->room_g[i] = g = fm_exp2f(s * (float)ROOM_LEN[i]);
+        sum += g * g;
+    }
+    t->room_in = fm_sqrtf(1.0f - sum * (1.0f / (float)ROOM_LINES));     /* so a long decay is longer, not louder */
+    t->room_damp = 0.16f + 0.80f * c->room[3];
+    t->shim_kind = (c->blend > 0.5f ? b->kind : a->kind) % DRONE_SHIMS;
+    t->shim = c->hush ? 0.0f : c->room[2] * 0.85f;
+    t->shim_lp = t->shim_kind == SHIM_TWO_OCT ? 0.42f : t->shim_kind == SHIM_OCT_FIFTH ? 0.52f : 0.68f;
+}
+
 static void control_master(drone_t *d)
 {
     /* U O A E I: the first two formants, octaves from 100 Hz */
@@ -287,6 +332,7 @@ static void control_master(drone_t *d)
         v = (float)e[i] + ((float)o[i] - (float)e[i]) * c->blend;
         c->extra[i] += (v * U7 - c->extra[i]) * k;
     }
+    control_room(d, t, k);
     for (i = 0; i < DRONE_PUNCHES; i++) {
         v = (float)d->punch[i] * U7;
         if (i == PUNCH_SWARM)
@@ -567,16 +613,146 @@ DRONE_RAM_CODE static void fx_chorus(drone_fx_t *x, drone_mem_t *m, float depth,
     x->cho_lfo = lfo;
 }
 
-/* The echo, the freeze, the level, the limiter. The freeze stops the echo's memory (the last 740 ms) and plays it in
+/* The reverb: eight delay lines feeding each other through a Householder matrix (every line hears all the others), at
+ * half the rate, so 40 KB is a big space. The lines' lengths drift by a few samples, or a steady drone would ring at
+ * fixed pitches. With no reverb set it costs nothing. */
+DRONE_RAM_CODE static void fx_room(drone_t *d, float *l, float *r)
+{
+    static const float RATIO[DRONE_SHIMS][2] = {{2.0f, 0.0f}, {1.5f, 0.0f}, {2.0f, 3.0f}, {4.0f, 2.0f}, {0.5f, 0.0f}, {2.0f, 0.5f}};
+    __typeof__(d->fx.room) *x = &d->fx.room;
+    const master_target_t *t = &d->frame->master;
+    int16_t *mem = d->mem->room, *sh = d->shift;
+    const float one = 1.0f / DRONE_ECHO_ONE, lim = 3.99f * DRONE_ECHO_ONE;
+    const float dmix = (t->room - x->mix) * (1.0f / (float)DRONE_BLOCK), damp = t->room_damp;
+    const float r0 = RATIO[t->shim_kind][0], r1 = RATIO[t->shim_kind][1], each = t->shim_kind == SHIM_UP_DOWN ? fm_minf(0.5f, 0.7f * t->room_in) : r1 != 0.0f ? 0.72f : 1.0f;     /* (up then down is the same note again: less of each, or it'd never end) */
+    float m0[4], dm[4], mix = x->mix;
+    uint32_t i, j;
+    if (t->room == 0.0f && mix < 0.0005f) {
+        if (x->used) {                                      /* off: empty, for the next time */
+            for (i = 0; i < ROOM_MEM; i++)
+                mem[i] = 0;
+            for (i = 0; i < ROOM_SHIFT; i++)
+                sh[i] = 0;
+            for (i = 0; i < ROOM_LINES; i++)
+                x->lp[i] = 0.0f;
+            x->out[0] = x->out[1] = x->s1 = x->s2 = x->mix = 0.0f;
+            x->used = 0;
+        }
+        return;
+    }
+    x->used = 1;
+    x->lfo += 6500000u;                                     /* 0.52 Hz, and its quarters */
+    for (i = 0; i < 4u; i++) {
+        const float to = 7.0f * fm_sin_turns((float)(x->lfo >> 8) * (1.0f / 16777216.0f) + 0.25f * (float)i);
+        m0[i] = x->mod[i];
+        dm[i] = (to - m0[i]) * (2.0f / (float)DRONE_BLOCK);
+        x->mod[i] = to;
+    }
+    for (i = 0; i < DRONE_BLOCK; i += 2u) {
+        const float *const io[2] = {l + i, r + i};
+        float in[2], y[ROOM_LINES], sum = 0.0f, a, b, s, lo, ro;
+        uint32_t off = 0, v;
+        /* the shimmer: the tail read back faster or slower, by two heads that take turns while one jumps back */
+        s = 0.0f;
+        if (t->shim > 0.001f)
+            for (v = 0; v < 2u; v++) {
+                const float ratio = v ? r1 : r0;
+                uint32_t h;
+                if (ratio == 0.0f)
+                    continue;
+                x->ph[v] += (1.0f - ratio) * (1.0f / 2048.0f);
+                x->ph[v] -= (float)(int32_t)x->ph[v];
+                if (x->ph[v] < 0.0f)
+                    x->ph[v] += 1.0f;
+                for (h = 0; h < 2u; h++) {
+                    float p = x->ph[v] + 0.5f * (float)h, w, back, f;
+                    int32_t n;
+                    p = p >= 1.0f ? p - 1.0f : p;
+                    w = 1.0f - fm_fabsf(2.0f * p - 1.0f);
+                    w = w * w * (3.0f - 2.0f * w);
+                    back = 2.0f + p * 2048.0f;
+                    n = (int32_t)back;
+                    f = back - (float)n;
+                    a = (float)sh[(x->w - (uint32_t)n) & (ROOM_SHIFT - 1u)];
+                    b = (float)sh[(x->w - (uint32_t)n - 1u) & (ROOM_SHIFT - 1u)];
+                    s += (a + (b - a) * f) * w * each;
+                }
+            }
+        s *= one * t->shim;
+        for (j = 0; j < 2u; j++) {                          /* in: down to half the rate, without its deepest bass, diffused */
+            const float p = io[j][0], q = io[j][1];
+            a = (x->in[j][0] + 3.0f * (x->in[j][1] + p) + q) * 0.125f;
+            x->in[j][0] = p, x->in[j][1] = q;
+            a += s;
+            x->hp[j] += (a - x->hp[j]) * 0.018f;            /* 64 Hz */
+            in[j] = (a - x->hp[j]) * t->room_in;
+        }
+        off = 17076u;
+        for (j = 0; j < ROOM_DIFF; j++) {
+            int16_t *p = mem + off + x->dat[j];
+            const float old = (float)*p * one, z = in[j >> 1] + 0.6f * old;
+            in[j >> 1] = old - 0.6f * z;
+            *p = (int16_t)fm_clampf(z * DRONE_ECHO_ONE, -lim, lim);
+            off += ROOM_DLEN[j];
+            if (++x->dat[j] >= ROOM_DLEN[j])
+                x->dat[j] = 0;
+        }
+        off = 0;
+        for (j = 0; j < ROOM_LINES; j++) {
+            const uint32_t len = ROOM_LEN[j];
+            const float at = 10.0f + (j & 4u ? -m0[j & 3u] : m0[j & 3u]);
+            uint32_t n = x->at[j] + (uint32_t)(int32_t)at;
+            const float f = at - (float)(int32_t)at;
+            n = n >= len ? n - len : n;
+            a = (float)mem[off + n];
+            n = n + 1u >= len ? 0u : n + 1u;
+            b = (float)mem[off + n];
+            a = (a + (b - a) * f) * one;
+            x->lp[j] += (a - x->lp[j]) * damp;
+            y[j] = x->lp[j] * t->room_g[j];
+            sum += y[j];
+            off += len;
+        }
+        sum *= 0.25f;
+        off = 0;
+        for (j = 0; j < ROOM_LINES; j++) {
+            mem[off + x->at[j]] = (int16_t)fm_clampf((in[j & 1u] + y[j] - sum) * DRONE_ECHO_ONE, -lim, lim);
+            off += ROOM_LEN[j];
+            if (++x->at[j] >= ROOM_LEN[j])
+                x->at[j] = 0;
+        }
+        for (j = 0; j < 4u; j++)
+            m0[j] += dm[j];
+        lo = (y[0] - y[2] + y[4] - y[6]) * 0.6f;
+        ro = (y[1] - y[3] + y[5] - y[7]) * 0.6f;
+        x->s1 += ((lo + ro) * 0.7f - x->s1) * t->shim_lp;   /* to the shimmer: what would fold over, off */
+        x->s2 += (x->s1 - x->s2) * t->shim_lp;
+        sh[x->w & (ROOM_SHIFT - 1u)] = (int16_t)fm_clampf(x->s2 * DRONE_ECHO_ONE, -lim, lim);
+        x->w++;
+        a = 1.0f - 0.55f * mix * mix;                       /* out: back to the whole rate, over the dry sound */
+        l[i] = l[i] * a + (x->out[0] + lo) * 0.5f * mix * 1.3f;
+        r[i] = r[i] * a + (x->out[1] + ro) * 0.5f * mix * 1.3f;
+        l[i + 1u] = l[i + 1u] * a + lo * mix * 1.3f;
+        r[i + 1u] = r[i + 1u] * a + ro * mix * 1.3f;
+        x->out[0] = lo, x->out[1] = ro;
+        mix += 2.0f * dmix;
+    }
+    x->mix = t->room;
+    for (j = 0; j < ROOM_LINES; j++)
+        x->lp[j] = fm_flush(x->lp[j]);
+    x->hp[0] = fm_flush(x->hp[0]), x->hp[1] = fm_flush(x->hp[1]), x->s1 = fm_flush(x->s1), x->s2 = fm_flush(x->s2);
+}
+
+/* The echo and the freeze. The freeze stops the echo's memory (the last 740 ms) and plays it in
  * grains: each fades in as the one before fades out, from where the key's pressure points. */
-DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr, int32_t *lr, float gain)
+DRONE_RAM_CODE static void fx_echo(drone_t *d, float *inl, float *inr)
 {
     drone_fx_t *x = &d->fx;
     const master_target_t *t = &d->frame->master;
     int16_t *dl = d->mem->echo.side[0], *dr = d->mem->echo.side[1];
     const uint32_t m = DRONE_DELAY - 1u;
     float time = x->time;
-    float env = x->env, g = x->gain, fz = x->freeze, d0 = x->damp[0], d1 = x->damp[1];
+    float fz = x->freeze, d0 = x->damp[0], d1 = x->damp[1];
     const float fzt = t->freeze ? 1.0f : 0.0f;
     uint32_t i, w = x->wr, age = x->g_age, half = x->g_half, old = x->g_old, new = x->g_new;
     if (t->freeze && fz < 0.001f) {                         /* a new freeze: from its own memory, nothing left over */
@@ -591,7 +767,7 @@ DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr
         const uint32_t rd = w - (uint32_t)whole;
         float a = ((float)dl[rd & m] + (float)(dl[(rd - 1u) & m] - dl[rd & m]) * part) * (1.0f / DRONE_ECHO_ONE);
         float b = ((float)dr[rd & m] + (float)(dr[(rd - 1u) & m] - dr[rd & m]) * part) * (1.0f / DRONE_ECHO_ONE);
-        float l = inl[i], r = inr[i], pk, sc;
+        float l = inl[i], r = inr[i], sc;
         time += (t->echo - time) * 0.0002f;                 /* as a tape head moving: the echoes bend on the way */
         fz += (fzt - fz) * 0.004f;
         d0 += (a - d0) * 0.45f;
@@ -620,6 +796,23 @@ DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr
                 new = w - 2u * half - t->scrub;
             }
         }
+        inl[i] = l;
+        inr[i] = r;
+    }
+    x->time = time;
+    x->g_age = age, x->g_half = half, x->g_old = old, x->g_new = new;
+    x->freeze = fz, x->wr = w, x->damp[0] = fm_flush(d0), x->damp[1] = fm_flush(d1);
+}
+
+/* the level, the limiter, MASTER */
+DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr, int32_t *lr, float gain)
+{
+    drone_fx_t *x = &d->fx;
+    const master_target_t *t = &d->frame->master;
+    float env = x->env, g = x->gain;
+    uint32_t i;
+    for (i = 0; i < DRONE_BLOCK; i++) {
+        float l = inl[i], r = inr[i], pk, sc;
         l *= t->level;
         r *= t->level;
         pk = l - x->dc_x[0] + 0.9993f * x->dc_y[0];         /* DC out (the fold's bias): 5 Hz */
@@ -645,9 +838,7 @@ DRONE_RAM_CODE static void fx_out(drone_t *d, const float *inl, const float *inr
             d->scope_at = (d->scope_at + 1u) & (DRONE_SCOPE - 1u);
         }
     }
-    x->time = time;
-    x->g_age = age, x->g_half = half, x->g_old = old, x->g_new = new;
-    x->env = env, x->gain = g, x->freeze = fz, x->wr = w, x->damp[0] = fm_flush(d0), x->damp[1] = fm_flush(d1);
+    x->env = env, x->gain = g;
     x->dc_y[0] = fm_flush(x->dc_y[0]), x->dc_y[1] = fm_flush(x->dc_y[1]);
 }
 
@@ -667,6 +858,8 @@ void drone_block_finish(drone_t *d, int32_t *lr, float gain)
     FAR(fx_side)(&d->fx, t, &d->share[0], &d->share[1], sine, l, 0);
     FAR(fx_side)(&d->fx, t, &d->share[0], &d->share[1], sine, r, 1);
     FAR(fx_chorus)(&d->fx, d->mem, t->chorus, l, r);
+    FAR(fx_echo)(d, l, r);
+    FAR(fx_room)(d, l, r);
     FAR(fx_out)(d, l, r, lr, gain);
 }
 
@@ -700,7 +893,8 @@ void drone_midi(drone_t *d, uint32_t st, uint32_t d1, uint32_t d2)
             break;
         case 71: d->master.reso = (uint8_t)d2; break;
         case 74: d->master.cutoff = (uint8_t)d2; break;
-        case 91: d->master.space = (uint8_t)d2; break;
+        case 91: d->room.mix = (uint8_t)d2; break;
+        case 94: d->master.space = (uint8_t)d2; break;
         case 93: d->extra.chorus = (uint8_t)d2; break;
         case 120:
         case 123:
@@ -890,6 +1084,9 @@ static const struct { uint8_t scene, cluster; motion_t m; } MOVE[] = {
 };
 
 /* how each factory scene comes, goes and echoes: {fade in, fade out, echo time} */
+static const uint8_t ROOM[DRONE_SCENES][5] =   /* and its reverb: {mix, decay, shimmer, kind, tone} */
+    {{52, 70, 0, 0, 60}, {24, 40, 0, 0, 70}, {70, 96, 44, SHIM_OCTAVE, 70}, {64, 88, 40, SHIM_FIFTH, 60}, {34, 62, 0, 0, 50},
+     {60, 84, 46, SHIM_OCT_FIFTH, 74}, {26, 48, 0, 0, 60}, {74, 104, 40, SHIM_DOWN, 44}};
 static const uint8_t FEEL[DRONE_SCENES][3] = {{7, 7, 0}, {4, 5, 70}, {7, 8, 127}, {6, 8, 110}, {6, 7, 0}, {6, 7, 104}, {3, 4, 62}, {8, 9, 120}};
 
 void drone_scene_factory(uint32_t i, drone_scene_t *s)
@@ -900,6 +1097,8 @@ void drone_scene_factory(uint32_t i, drone_scene_t *s)
     s->extra.chorus = f->chorus;
     s->extra.grain = 0;
     s->extra.echo = FEEL[i % DRONE_SCENES][2];
+    copy(&s->room, ROOM[i % DRONE_SCENES], 5);
+    s->room.rsv[0] = s->room.rsv[1] = s->room.rsv[2] = 0;
     copy(s->name, f->name, sizeof s->name);
     copy(&s->master, f->m, sizeof s->master);
     for (n = 0; n < DRONE_CLUSTERS; n++) {
@@ -928,13 +1127,18 @@ void drone_scene_factory(uint32_t i, drone_scene_t *s)
     }
 }
 
-int drone_scene_upgrade(const void *v1, drone_scene_t *s)
+int drone_scene_upgrade(const void *old, uint32_t size, drone_scene_t *s)
 {
-    copy(s, v1, DRONE_SCENE_V1_SIZE);
-    if (s->version != 1u || s->master.motion > 127u)
+    uint8_t *room = (uint8_t *)&s->room;
+    uint32_t i;
+    copy(s, old, size);
+    for (i = 0; i < sizeof s->room; i++)
+        room[i] = 0;                                        /* no reverb, as it was */
+    if (s->version != (size == DRONE_SCENE_V1_SIZE ? 1u : 2u) || s->master.motion > 127u)
         return 0;
+    if (s->version == 1u)
+        motion_from_v1(s);
     s->version = DRONE_SCENE_VERSION;
-    motion_from_v1(s);
     return drone_scene_valid(s);
 }
 
@@ -945,6 +1149,8 @@ int drone_scene_valid(const drone_scene_t *s)
     if (s->version != DRONE_SCENE_VERSION || s->name[sizeof s->name - 1u])
         return 0;
     if (s->extra.chorus > 127u || s->extra.grain > 127u || s->extra.echo > 127u)
+        return 0;
+    if (s->room.mix > 127u || s->room.decay > 127u || s->room.shimmer > 127u || s->room.kind >= DRONE_SHIMS || s->room.tone > 127u)
         return 0;
     for (i = 0; i < 8u; i++)
         if (m[i] > 127u)
@@ -974,6 +1180,7 @@ void drone_scene_capture(const drone_t *d, drone_scene_t *s)
     s->version = DRONE_SCENE_VERSION;
     copy(&s->master, &d->master, sizeof s->master);
     s->extra = d->extra;
+    s->room = d->room;
     copy(s->motion, d->motion, sizeof s->motion);
     copy(s->cluster, d->edit, sizeof s->cluster);
 }
@@ -983,6 +1190,7 @@ void drone_scene_recall(drone_t *d, const drone_scene_t *s, float seconds)
     copy(d->edit, s->cluster, sizeof d->edit);
     copy(&d->master, &s->master, sizeof d->master);
     d->extra = s->extra;
+    d->room = s->room;
     copy(d->motion, s->motion, sizeof d->motion);
     d->blend = 0;
     drone_glide(d, seconds);                                /* `seconds` is four time constants: 98 % there */
@@ -993,6 +1201,7 @@ void drone_scene_blend(drone_t *d, const drone_scene_t *b)
     copy(d->other, b->cluster, sizeof d->other);
     copy(&d->other_master, &b->master, sizeof d->other_master);
     d->other_extra = b->extra;
+    d->other_room = b->room;
     copy(d->other_motion, b->motion, sizeof d->other_motion);
     d->blend = 64;
 }
@@ -1007,12 +1216,16 @@ void drone_mutate(drone_t *d)
 
 void drone_init(drone_t *d, drone_mem_t *mem)
 {
+    static int16_t shift[ROOM_SHIFT];                       /* (not in the pool, which is nearly full: one engine at a time shimmers) */
     drone_scene_t s;
     uint8_t *p = (uint8_t *)d;
     uint32_t i;
     for (i = 0; i < sizeof *d; i++)
         p[i] = 0;
     d->mem = mem;
+    d->shift = shift;
+    for (i = 0; i < ROOM_SHIFT; i++)
+        shift[i] = 0;
     build_tables(mem);
     drone_mailbox_init(&d->mail);
     d->ctl.rng = 0x2545F491u;
@@ -1021,6 +1234,7 @@ void drone_init(drone_t *d, drone_mem_t *mem)
     copy(d->other, d->edit, sizeof d->other);
     copy(&d->other_master, &d->master, sizeof d->other_master);
     d->other_extra = d->extra;
+    d->other_room = d->room;
     copy(d->other_motion, d->motion, sizeof d->other_motion);
     for (i = 0; i < DRONE_CLUSTERS; i++) {
         d->edit[i].on = d->other[i].on = 0;                 /* it starts silent */

@@ -51,7 +51,7 @@ int main(int argc, char **argv)
     run(&d, 1, 0, &pk, 0); ok(pk < 1e-6, "silent at the start");
 
     /* pitch: every root, no drift; the increment against exact maths, and the phase accumulator's own count */
-    drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); memset(&s.extra, 0, sizeof s.extra); memset(s.motion, 0, sizeof s.motion); s.master.tension = 64; s.master.cutoff = 127;
+    drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); memset(&s.extra, 0, sizeof s.extra); memset(&s.room, 0, sizeof s.room); memset(s.motion, 0, sizeof s.motion); s.master.tension = 64; s.master.cutoff = 127;
     worst = 0;
     for (i = -48; i <= 36; i += 7) {
         for (j = 0; j < 8; j++) { s.cluster[j].root_ct = i * 100; s.cluster[j].spread = 127; s.cluster[j].table = j; s.cluster[j].on = 1; }
@@ -71,7 +71,7 @@ int main(int argc, char **argv)
       ok(same, "two cores' shares and one core's: the same samples"); }
 
     /* aliasing: a saw at 3.5 kHz, all energy off its harmonics */
-    drone_init(&d, &md); drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); memset(&s.extra, 0, sizeof s.extra); memset(s.motion, 0, sizeof s.motion); s.master.tension = 64; s.master.cutoff = 127;
+    drone_init(&d, &md); drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); memset(&s.extra, 0, sizeof s.extra); memset(&s.room, 0, sizeof s.room); memset(s.motion, 0, sizeof s.motion); s.master.tension = 64; s.master.cutoff = 127;
     for (j = 0; j < 8; j++) s.cluster[j].on = 0;
     s.cluster[0].on = 1; s.cluster[0].root_ct = 3600; s.cluster[0].spread = 0; s.cluster[0].wave_a = s.cluster[0].wave_b = WAVE_SAW; s.cluster[0].width = 0;
     for (j = 1; j < 6; j++) s.cluster[0].osc[j].vol = 0;
@@ -127,11 +127,26 @@ int main(int argc, char **argv)
         d.edit[4].osc[2].offset_st = 5; bad += drone_chord_out(&d, 4, 9) || d.edit[4].osc[2].offset_st != 5; d.edit[4].osc[2].offset_st = 0; }
       sprintf(b, "14 chords x 3 voicings x 27 roots, equal and pure: %d wrong notes", bad); ok(!bad, b); }
     /* a scene saved by 0.2 */
-    { uint8_t old[DRONE_SCENE_V1_SIZE]; drone_scene_factory(3, &s); memcpy(old, &s, sizeof old); old[0] = 1; old[16 + 7] = 80; ok(drone_scene_upgrade(old, &s2) && s2.motion[0].morph == 40 && s2.motion[7].pan == 56 && s2.master.motion == 64 && !memcmp(s2.cluster, s.cluster, sizeof s.cluster), "a scene saved by 0.2 reads in, its movement kept"); old[0] = 7; ok(!drone_scene_upgrade(old, &s2), "a broken one is refused"); }
+    { uint8_t old[DRONE_SCENE_V1_SIZE]; drone_scene_factory(3, &s); memcpy(old, &s, sizeof old); old[0] = 1; old[16 + 7] = 80; ok(drone_scene_upgrade(old, sizeof old, &s2) && s2.motion[0].morph == 40 && s2.motion[7].pan == 56 && s2.master.motion == 64 && !memcmp(s2.cluster, s.cluster, sizeof s.cluster), "a scene saved by 0.2 reads in, its movement kept"); old[0] = 7; ok(!drone_scene_upgrade(old, sizeof old, &s2), "a broken one is refused"); }
     /* fades: the time to 98 %, in and out; and as it was where nothing is set */
     { static const int V[4] = {0, 2, 7, 9}; for (i = 0; i < 4; i++) for (j = 0; j < 2; j++) { long nn = 0; double sec, want; drone_init(&d, &md); d.motion[0].fade_in = d.motion[0].fade_out = V[i]; d.edit[0].on = 1; if (j) { for (nn = 0; nn < 100000; nn++) drone_control_tick(&d); d.edit[0].on = 0; }
         for (nn = 0; nn < 400000 && (j ? d.ctl.gate[0] > 0.0183f : d.ctl.gate[0] < 0.9817f); nn++) drone_control_tick(&d);
         sec = nn / 1000.0; want = drone_fade_s(V[i], j); sprintf(b, "fade %s of %.1f s: %.2f s", j ? "out" : "in", want, sec); ok(fabs(sec / want - 1) < 0.08, b); } }
+    /* the reverb: its decay by its own clock; level kept however long; every shimmer at its worst ends, and is at its pitches */
+    for (i = 0; i < 3; i++) { static const int V[3] = {40, 68, 100}; double r1, r2; drone_scene_factory(1, &s); memset(&s.extra, 0, sizeof s.extra); memset(&s.master, 0, sizeof s.master); s.master.tension = 64; s.master.cutoff = 127; memset(s.motion, 0, sizeof s.motion); memset(&s.room, 0, sizeof s.room);
+        for (j = 0; j < 8; j++) { s.motion[j].fade_out = 1; }
+        s.room.mix = 127; s.room.decay = V[i]; s.room.tone = 127; s.cluster[0].root_ct = -1200; drone_init(&d, &md); drone_scene_recall(&d, &s, 0); t_ms = 0; run(&d, 6, 0, 0, 0); for (j = 0; j < 8; j++) d.edit[j].on = 0;
+        { double sec = drone_decay_s(V[i]), got; run(&d, 0.3 + sec * 0.1, 0, 0, 0); run(&d, 0.2, 0, 0, &r1); run(&d, sec * 0.4 - 0.2, 0, 0, 0); run(&d, 0.2, 0, 0, &r2); got = sec * 0.4 * 60 / (20 * log10(r1 / r2)); sprintf(b, "reverb set to %.1f s: 60 dB in %.1f", sec, got); ok(got > sec * 0.55 && got < sec * 1.25, b); } }
+    for (i = 0; i < DRONE_SHIMS; i++) { static float x[2 * 45000]; static const double UP[DRONE_SHIMS] = {2, 1.5, 3, 4, .5, .5}; double p1, r1, r2, c = 0, q = 0, c0 = 0, q0 = 0; long k; drone_init(&d, &md); drone_scene_factory(0, &s); memset(&s.master, 0, sizeof s.master); s.master.tension = 64; s.master.cutoff = 127; memset(&s.extra, 0, sizeof s.extra); memset(s.motion, 0, sizeof s.motion);
+        for (j = 0; j < 8; j++) { s.cluster[j].on = j == 0; s.cluster[j].spread = 0; s.cluster[j].morph = 0; s.cluster[j].wave_a = WAVE_SINE; s.cluster[j].root_ct = 0; s.motion[j].fade_out = 1; } s.room.mix = 127; s.room.decay = 100; s.room.shimmer = 127; s.room.kind = i; s.room.tone = 127;
+        drone_scene_recall(&d, &s, 0); t_ms = 0; run(&d, 10, 0, 0, 0); run(&d, 1, x, 0, 0);
+        { double top = 0, base = 0, df; for (df = -6; df <= 6; df += .5) { double f = 261.6256 * UP[i] + df; c = q = 0; for (k = 0; k < 44000; k++) { double w = .5 - .5 * cos(2 * M_PI * k / 44000); c += w * x[2 * k] * cos(2 * M_PI * f * k / DRONE_SR); q += w * x[2 * k] * sin(2 * M_PI * f * k / DRONE_SR); } top = fmax(top, hypot(c, q)); }
+          for (df = 25; df <= 45; df += 1) { double f = 261.6256 * UP[i] * 1.06 + df; c0 = q0 = 0; for (k = 0; k < 44000; k++) { double w = .5 - .5 * cos(2 * M_PI * k / 44000); c0 += w * x[2 * k] * cos(2 * M_PI * f * k / DRONE_SR); q0 += w * x[2 * k] * sin(2 * M_PI * f * k / DRONE_SR); } base = fmax(base, hypot(c0, q0)); }
+          sprintf(b, "shimmer %-9s at x%.2f: %.0f dB over what's beside it", drone_shim_name(i), UP[i], 20 * log10(top / base)); ok(top > base * 4, b); }
+        d.room.decay = 127; drone_scene_factory(2, &s); s.room = d.room; for (j = 0; j < 8; j++) { s.cluster[j].on = 1; s.motion[j].fade_out = 1; } s.master.space = 127; drone_scene_recall(&d, &s, 0); run(&d, 40, 0, &p1, 0); for (j = 0; j < 8; j++) d.edit[j].on = 0; d.master.space = 0; run(&d, 20, 0, 0, 0); run(&d, 1, 0, 0, &r1); run(&d, 25, 0, 0, 0); run(&d, 1, 0, 0, &r2);
+        sprintf(b, "  at its worst: peak %.2f, then %.0f dB, 27 s on %.0f dB", p1, 20 * log10(r1 + 1e-9), 20 * log10(r2 + 1e-9)); ok(p1 < 0.95 && r2 < r1 * 0.2, b); }
+    { double r1; d.punch[PUNCH_PANIC] = 127; run(&d, 0.1, 0, 0, 0); d.punch[PUNCH_PANIC] = 0; run(&d, 3, 0, 0, 0); run(&d, 0.5, 0, 0, &r1); sprintf(b, "PANIC lets the reverb out: %.0f dB after 3 s", 20 * log10(r1 + 1e-9)); ok(r1 < 0.001, b); }
+    { uint8_t old[DRONE_SCENE_V2_SIZE]; drone_scene_factory(5, &s); memcpy(old, &s, sizeof old); old[0] = 2; ok(drone_scene_upgrade(old, sizeof old, &s2) && s2.room.mix == 0 && !memcmp(s2.motion, s.motion, sizeof s.motion) && !memcmp(s2.cluster, s.cluster, sizeof s.cluster), "a scene from before the reverb reads as it was, without one"); }
     /* the echo's time, by an impulse of sound: the first repeat's place */
     for (i = 0; i < 3; i++) { static const int V[3] = {40, 0, 127}; static float x[2 * 45000]; long k, at = 0; double top = 0; drone_init(&d, &md); d.extra.echo = V[i]; d.master.space = 100; d.master.cutoff = 127; run(&d, 2, 0, 0, 0);
         d.mem->echo.side[0][d.fx.wr] = 20000; d.fx.wr = (d.fx.wr + 1) & (DRONE_DELAY - 1); run(&d, 0.8, x, 0, 0); for (k = 0; k < 35000; k++) if (fabs(x[2 * k]) > top) { top = fabs(x[2 * k]); at = k; }

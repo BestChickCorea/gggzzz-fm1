@@ -110,11 +110,12 @@ static void storage_load(void)
         || set.tune > 50 || set.chord >= DRONE_CHORDS || (set.chord_how & 3u) >= DRONE_VOICINGS || set.chord_how > 63u || set.glide > NTIMES)
         settings_defaults();
     n = plat_store_load(OBJ_SCENES, scenes, sizeof scenes);
-    if (n == (int)(DRONE_SCENES * DRONE_SCENE_V1_SIZE)) {    /* 0.1's and 0.2's: spread out in place, the last first */
-        static uint8_t one[DRONE_SCENE_V1_SIZE];
+    if (n == (int)(DRONE_SCENES * DRONE_SCENE_V1_SIZE) || n == (int)(DRONE_SCENES * DRONE_SCENE_V2_SIZE)) {    /* 0.1's and 0.2's, or to 0.13: spread out in place, the last first */
+        static uint8_t one[DRONE_SCENE_V2_SIZE];
+        const uint32_t size = (uint32_t)n / DRONE_SCENES;
         for (i = DRONE_SCENES; i-- > 0u;) {
-            memcpy(one, (const uint8_t *)scenes + i * DRONE_SCENE_V1_SIZE, sizeof one);
-            if (!drone_scene_upgrade(one, &scenes[i]))
+            memcpy(one, (const uint8_t *)scenes + i * size, size);
+            if (!drone_scene_upgrade(one, size, &scenes[i]))
                 scenes[i].version = 0;
         }
         n = (int)sizeof scenes;
@@ -459,13 +460,14 @@ enum {
     P_ROOT, P_SPREAD, P_MORPH, P_XFM, P_FINE, P_WIDTH, P_VOL, P_RING, P_TABLE, P_WAVE_A, P_WAVE_B,
     P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_LAST_DRONE = P_OUT,
     P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_O_WAVE, P_RESET, P_LAST_OSC = P_RESET,
-    P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO, P_LAST_SOUND = P_ECHO,
+    P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO,
+    P_REVERB, P_DECAY, P_SHIMMER, P_SHIM_KIND, P_TONE, P_LAST_SOUND = P_TONE,
     P_CHORD, P_VOICING, P_EACH, P_TUNING, P_AFTER, P_GLIDE, P_LAST_CHORD = P_GLIDE,
     P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, NPARAMS
 };
 /* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
-enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
-       R_WAVE, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH };
+enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DECAY, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
+       R_WAVE, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH };
 typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
 static const param_t PARAM[NPARAMS] = {
     [P_NONE] = {"", 0, 0, R_LIST, 0},
@@ -482,9 +484,11 @@ static const param_t PARAM[NPARAMS] = {
     [P_OFFSET] = {"OFFSET", -24, 24, R_ST, 1}, [P_O_FINE] = {"FINE", -50, 50, R_CT, 1}, [P_O_VOL] = {"VOLUME", 0, 127, R_PCT, 1},
     [P_O_PAN] = {"PAN", -64, 63, R_PAN, 1}, [P_O_WAVE] = {"WAVE", -1, DRONE_WAVES - 1, R_WAVE, 1}, [P_RESET] = {"RESET", 0, 1, R_RESET, 1},
     [P_CUTOFF] = {"CUTOFF", 0, 127, R_PCT, 1}, [P_RESO] = {"RESONANCE", 0, 127, R_PCT, 1}, [P_FOLD] = {"BUZZ FOLD", 0, 127, R_PCT, 1},
-    [P_VOWEL] = {"VOWEL", 0, 127, R_PCT, 1}, [P_SPACE] = {"SPACE", 0, 127, R_PCT, 1}, [P_TENSION] = {"TENSION", 0, 127, R_PCT, 1},
+    [P_VOWEL] = {"VOWEL", 0, 127, R_PCT, 1}, [P_SPACE] = {"ECHO", 0, 127, R_PCT, 1}, [P_TENSION] = {"TENSION", 0, 127, R_PCT, 1},
     [P_DRIFT] = {"DRIFT", 0, 127, R_DRIFT, 1}, [P_MOTION] = {"ALL MOTION", 0, 127, R_MOTION, 1}, [P_CHORUS] = {"CHORUS", 0, 127, R_PCT, 1},
     [P_GRAIN] = {"GRAIN", 0, 127, R_GRAIN, 1}, [P_ECHO] = {"ECHO TIME", 1, 127, R_ECHO, 1},
+    [P_REVERB] = {"REVERB", 0, 127, R_PCT, 1}, [P_DECAY] = {"DECAY", 1, 127, R_DECAY, 1}, [P_SHIMMER] = {"SHIMMER", 0, 127, R_PCT, 1},
+    [P_SHIM_KIND] = {"SHIMMER", 0, DRONE_SHIMS - 1, R_SHIM, 1}, [P_TONE] = {"TONE", 1, 127, R_PCT, 1},
     [P_CHORD] = {"CHORD", 0, DRONE_CHORDS - 1, R_CHORD, 1}, [P_VOICING] = {"VOICING", 0, DRONE_VOICINGS - 1, R_VOICING, 1},
     [P_EACH] = {"EACH GETS", 0, 1, R_EACH, 1},
     [P_TUNING] = {"TUNING", 0, 1, R_TUNING, 1}, [P_AFTER] = {"AFTER KEY", 0, 1, R_AFTER, 1}, [P_GLIDE] = {"GLIDE", 0, 11, R_TIME, 1},
@@ -499,7 +503,7 @@ static const uint8_t LAYOUT[NPAGES][2][6] = {
     [PG_CLUSTER] = {{P_ROOT, P_SPREAD, P_MORPH, P_XFM, P_TABLE, P_WAVE_A}, {P_FINE, P_WIDTH, P_VOL, P_RING, P_TABLE, P_WAVE_B}},
     [PG_ZOOM] = {{P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_TABLE, P_O_WAVE}, {P_OFFSET, P_O_FINE, P_O_VOL, P_RESET, P_TABLE, P_O_WAVE}},
     [PG_PERFORM] = {{P_TENSION, P_FOLD, P_VOWEL, P_SPACE, P_CUTOFF, P_RESO}, {P_DRIFT, P_MOTION, P_TIME, P_RELEASE, P_CUTOFF, P_RESO}},
-    [PG_FX] = {{P_CUTOFF, P_RESO, P_FOLD, P_SPACE, P_NONE, P_NONE}, {P_CHORUS, P_GRAIN, P_ECHO, P_VOWEL, P_NONE, P_NONE}},
+    [PG_FX] = {{P_CUTOFF, P_RESO, P_FOLD, P_SPACE, P_CHORUS, P_ECHO}, {P_REVERB, P_DECAY, P_SHIMMER, P_TONE, P_SHIM_KIND, P_GRAIN}},
     [PG_MOTION] = {{P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_COPY, P_SHAPE}, {P_RATE, P_M_PITCH, P_DRIFT, P_MOTION, P_COPY, P_SHAPE}},
     [PG_SETUP] = {{P_NOTES, P_CH, P_TOUCH, P_TUNE, P_NONE, P_NONE}, {P_NONE}},
     [PG_CHORD] = {{P_CHORD, P_VOICING, P_EACH, P_SPREAD, P_TABLE, P_WAVE_A}, {P_CHORD, P_TUNING, P_GLIDE, P_AFTER, P_TABLE, P_WAVE_A}},
@@ -554,6 +558,11 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_CHORUS: return eng.extra.chorus;
     case P_GRAIN: return 127 - eng.extra.grain;             /* (right is longer) */
     case P_ECHO: return (int32_t)DRONE_ECHO_AT(eng.extra.echo);
+    case P_REVERB: return eng.room.mix;
+    case P_DECAY: return (int32_t)DRONE_DECAY_AT(eng.room.decay);
+    case P_SHIMMER: return eng.room.shimmer;
+    case P_SHIM_KIND: return eng.room.kind;
+    case P_TONE: return (int32_t)DRONE_TONE_AT(eng.room.tone);
     case P_CHORD: return set.chord;
     case P_VOICING: return (int32_t)voicing();
     case P_EACH: return note_each();
@@ -621,6 +630,11 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_CHORUS: eng.extra.chorus = u; break;
     case P_GRAIN: eng.extra.grain = (uint8_t)(127 - v); break;
     case P_ECHO: eng.extra.echo = u; break;
+    case P_REVERB: eng.room.mix = u; break;
+    case P_DECAY: eng.room.decay = u; break;
+    case P_SHIMMER: eng.room.shimmer = u; break;
+    case P_SHIM_KIND: eng.room.kind = u; break;
+    case P_TONE: eng.room.tone = u; break;
     case P_CHORD: set.chord = u; break;
     case P_VOICING: set.chord_how = (uint8_t)((set.chord_how & ~3u) | u); break;
     case P_EACH: set.chord_how = (uint8_t)((set.chord_how & ~32u) | (v ? 32u : 0u)); break;
@@ -676,6 +690,15 @@ static void param_text(uint32_t id, int32_t x, char *v)
     }
     case R_GRAIN: put(put_n(v, (int32_t)(200.0f * fm_exp2f(-5.3219f * (float)(127 - x) * (1.0f / 127.0f)) + 0.5f)), " MS"); break;
     case R_ECHO: put(put_n(v, (int32_t)(drone_echo_ms((uint32_t)x) + 0.5f)), " MS"); break;
+    case R_DECAY: {
+        const int32_t s = (int32_t)(drone_decay_s((uint32_t)x) * 10.0f + 0.5f);
+        char *p = put_n(v, s / 10);
+        *p++ = '.';
+        *p++ = (char)('0' + s % 10);
+        put(p, " S");
+        break;
+    }
+    case R_SHIM: put(v, drone_shim_name((uint32_t)x)); break;
     case R_DRIFT: put(put_n(v, (x * 15 + 63) / 127), " CT"); break;
     case R_MOTION: put(put_n(v, (x * 100 + 32) / 64), "%"); break;
     case R_FADE_IN: case R_FADE_OUT: put_fade(v, (uint32_t)x, PARAM[id].reads == R_FADE_OUT); break;
@@ -2081,6 +2104,9 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "level", 5)) *got = eng.motion[(what[5] - '1') & 7].level;
     else if (!strncmp(what, "tone", 4)) *got = cl()->osc[(what[4] - '1') % 6].offset_st;
     else if (!strcmp(what, "chorus")) *got = eng.extra.chorus;
+    else if (!strcmp(what, "reverb")) *got = eng.room.mix;
+    else if (!strcmp(what, "shimmer")) *got = eng.room.shimmer;
+    else if (!strcmp(what, "shimkind")) *got = eng.room.kind;
     else if (!strcmp(what, "grain")) *got = eng.extra.grain;
     else if (!strcmp(what, "ring")) *got = cl()->ring;
     else if (!strcmp(what, "scene")) *got = ui.scene + 1;

@@ -37,7 +37,7 @@ sys.path.insert(0, str(BASE / "tools"))
 import make_site as ms  # noqa: E402  (fm1-base's site generator: the same page, filled the same way)
 
 INSTALLER = "GGGZZZ Installer.html"
-HARDWARE_UNTESTED = True                         # False once it has run on an FM-1: the warning at the top goes
+HARDWARE_UNTESTED = False                        # False once it has run on an FM-1: the warning at the top goes
 OLD_BACKUP = "GGGZZZ Backup.html"          # (the backup page of its own, before it went into the installer)
 GUIDE = "GGGZZZ Guide.html"
 

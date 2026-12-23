@@ -132,6 +132,17 @@ typedef struct {
     uint8_t echo;                           /* the echo's time: 1 .. 127 = 20 .. 720 ms; 0 = 300 ms, as before 0.4 */
 } extra_t;
 
+/* The reverb, and the shimmer in it: its tail moved in pitch and fed back in, so it climbs (or sinks) at every pass */
+enum { SHIM_OCTAVE, SHIM_FIFTH, SHIM_OCT_FIFTH, SHIM_TWO_OCT, SHIM_DOWN, SHIM_UP_DOWN, DRONE_SHIMS };
+typedef struct {
+    uint8_t mix;                            /* 0 off .. 127 */
+    uint8_t decay;                          /* 1 .. 127 = 0.4 .. 30 s; 0 = never set: 4 s */
+    uint8_t shimmer;                        /* 0 off .. 127 */
+    uint8_t kind;                           /* SHIM_* */
+    uint8_t tone;                           /* 1 dark .. 127 bright; 0 = never set: the middle */
+    uint8_t rsv[3];
+} room_t;
+
 /* How a cluster moves by itself: one slow LFO, and how far it reaches into four things. master_t.motion scales all
  * eight clusters' depths at once: 64 is as set. */
 enum { SHAPE_SINE, SHAPE_TRI, SHAPE_RAMP, SHAPE_SQUARE, SHAPE_RANDOM, DRONE_SHAPES };
@@ -145,7 +156,8 @@ typedef struct {
 
 /* ----------------------------------------------------------------- a scene --- */
 /* Plain bytes, no pointers, no floats: stored in flash as it is. Eight fit one fm1-base store object (3,840 B). */
-#define DRONE_SCENE_VERSION 2u               /* 1: no motion[] (0.1 and 0.2); drone_scene_upgrade reads it */
+#define DRONE_SCENE_VERSION 3u               /* 1: no motion[] (0.1 and 0.2); 2: no room (to 0.13); drone_scene_upgrade reads both */
+#define DRONE_SCENE_V2_SIZE 472u
 #define DRONE_SCENE_V1_SIZE 408u
 typedef struct {
     uint8_t version;
@@ -154,7 +166,8 @@ typedef struct {
     master_t master;
     cluster_t cluster[DRONE_CLUSTERS];
     motion_t motion[DRONE_CLUSTERS];
-} drone_scene_t;                            /* 472 bytes */
+    room_t room;
+} drone_scene_t;                            /* 480 bytes */
 
 /* ----------------------------------------- the hand-off: control to render --- */
 /* One oscillator's targets: all the audio side needs, already converted. */
@@ -180,6 +193,9 @@ typedef struct {
     uint32_t freeze;
     float chorus;                           /* 0 .. 1 */
     float echo;                             /* samples */
+    float room, room_in, room_g[8];         /* the reverb: 0 .. 1; what goes in, and each line's gain a pass, for its decay */
+    float room_damp, shim, shim_lp;         /* its tone; the shimmer's level, and what's taken off the top before it goes up */
+    uint32_t shim_kind;
     uint32_t grain, scrub;                  /* the freeze: half a grain, and how far back it reads, in samples */
 } master_target_t;
 
@@ -254,6 +270,12 @@ static inline const drone_frame_t *drone_mailbox_claim(drone_mailbox_t *m)
 
 #define DRONE_CHORUS 1024u                  /* samples a side, a power of two: 23 ms */
 
+/* the reverb runs at half the rate: eight lines of 54 to 148 ms, four diffusers, and the shimmer's memory */
+#define ROOM_LINES 8u
+#define ROOM_DIFF 4u
+#define ROOM_SHIFT 4096u                    /* a power of two */
+#define ROOM_MEM (17076u + 1050u)
+
 typedef struct {                            /* the big buffers: fm1-base's pool (PLAT_POOL) */
     int16_t tab[DRONE_WAVES][DRONE_MIPS][DRONE_TAB + 1u];
     union {
@@ -261,6 +283,7 @@ typedef struct {                            /* the big buffers: fm1-base's pool 
         float work[DRONE_DELAY];            /* at boot only: the wavetables are made here */
     } echo;
     float cl[DRONE_CHORUS], cr[DRONE_CHORUS];
+    int16_t room[ROOM_MEM];
 } drone_mem_t;
 
 /* A share of the block: what one core renders into. A cache line apart, so the cores never share one. */
@@ -278,6 +301,10 @@ typedef struct {
     uint32_t wr, ring;
     float time;                             /* the echo's, samples, on its way to where it's set */
     uint32_t cho_w, cho_lfo;
+    struct {                                /* the reverb's */
+        float mix, in[2][2], hp[2], lp[ROOM_LINES], out[2], s1, s2, mod[4], ph[2];
+        uint32_t at[ROOM_LINES], dat[ROOM_DIFF], w, lfo, kind, used;
+    } room;
     uint32_t g_age, g_half, g_old, g_new;   /* the freeze: one grain fading out while the next fades in */
 } drone_fx_t;
 
@@ -296,6 +323,8 @@ typedef struct {                            /* the control step's own */
     float morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS], gate[DRONE_CLUSTERS], swell[DRONE_CLUSTERS];
     uint32_t lfo[DRONE_CLUSTERS], spin;
     float lfo_v[DRONE_CLUSTERS], lfo_r[DRONE_CLUSTERS];     /* where each LFO is, -1 .. 1; its random place */
+    float room[4];                          /* the reverb's mix, decay, shimmer and tone, on their way */
+    uint32_t hush;                          /* after PANIC: control steps the reverb is let out quickly */
     float master[8], extra[2], punch[DRONE_PUNCHES], blend, bend_oct;
     uint32_t rng, half, seq;
     drone_frame_t *out;                     /* the frame being filled */
@@ -306,10 +335,12 @@ typedef struct {
     cluster_t edit[DRONE_CLUSTERS];         /* what plays */
     master_t master;
     extra_t extra;
+    room_t room;
     motion_t motion[DRONE_CLUSTERS];
     cluster_t other[DRONE_CLUSTERS];        /* what `blend` leans towards (two scene keys held, CC 8) */
     master_t other_master;
     extra_t other_extra;
+    room_t other_room;
     motion_t other_motion[DRONE_CLUSTERS];
     uint8_t blend;                          /* 0 edit .. 127 other */
     uint8_t touch[DRONE_CLUSTERS];          /* touchplates: 0 up, 1 .. 127 how hard */
@@ -332,6 +363,7 @@ typedef struct {
     int32_t morph[DRONE_CLUSTERS], pm[DRONE_CLUSTERS], ring[DRONE_CLUSTERS];                  /* Q15.16, as last ramped to */
     drone_share_t share[2];                 /* [0] CPU0's, [1] CPU1's */
     drone_fx_t fx;
+    int16_t *shift;                         /* ROOM_SHIFT: the reverb's tail, for the shimmer to read back */
     int16_t heard[DRONE_HEARD];             /* what came out last, both sides, every sample, going round: for the spectrum. Kept while listen is set */
     uint32_t heard_at, listen;
     int8_t scope[DRONE_SCOPE];              /* the left side, one sample in 8, going round: for the screen */
@@ -352,7 +384,7 @@ void drone_render_pairs(drone_t *d, uint32_t first, uint32_t last, drone_share_t
 void drone_block_finish(drone_t *d, int32_t *lr, float gain);               /* n = DRONE_BLOCK stereo frames, Q23 */
 
 /* main loop */
-int drone_scene_upgrade(const void *v1, drone_scene_t *s);      /* a 408-byte scene from 0.1 or 0.2: 1 = it was good */
+int drone_scene_upgrade(const void *old, uint32_t size, drone_scene_t *s);      /* a 408-byte scene from 0.1 or 0.2: 1 = it was good */
 void drone_scene_factory(uint32_t i, drone_scene_t *s);
 int drone_scene_valid(const drone_scene_t *s);
 void drone_scene_capture(const drone_t *d, drone_scene_t *s);   /* the name is kept */
@@ -363,6 +395,10 @@ void drone_set_release(drone_t *d, float seconds);
 float drone_fade_s(uint32_t v, int out);        /* a fade_in / fade_out as seconds */
 uint32_t drone_fade_at(uint32_t v, int out);    /* and as its place in the list, 0 .. DRONE_FADES - 1 */
 float drone_echo_ms(uint32_t v);
+#define DRONE_DECAY_AT(v) ((v) ? (v) : 68u)     /* likewise the reverb's */
+#define DRONE_TONE_AT(v) ((v) ? (v) : 64u)
+float drone_decay_s(uint32_t v);
+const char *drone_shim_name(uint32_t kind);
 #define DRONE_ECHO_AT(v) ((v) ? (v) : 96u)      /* where the knob is when nothing was ever set */
 void drone_glide(drone_t *d, float seconds);    /* what changes next is slewed over this long, as a scene is */
 float drone_rate_hz(uint32_t rate);
@@ -384,7 +420,7 @@ const char *drone_spread_name(uint32_t t);
 /* ------------------------------------------------------------ layout checks --- */
 _Static_assert(sizeof(osc_param_t) == 6, "osc_param_t");
 _Static_assert(sizeof(cluster_t) == 48, "cluster_t: stored in flash");
-_Static_assert(sizeof(drone_scene_t) == 472, "drone_scene_t: stored in flash");
+_Static_assert(sizeof(drone_scene_t) == 480, "drone_scene_t: stored in flash");
 _Static_assert(sizeof(drone_scene_t) * DRONE_SCENES <= 3840, "the scenes: one fm1-base store object");
 _Static_assert(sizeof(osc_target_t) == 12, "osc_target_t");
 _Static_assert(sizeof(drone_frame_t) % DRONE_LINE == 0, "drone_frame_t: whole cache lines");
