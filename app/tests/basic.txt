@@ -729,6 +729,9 @@ midi B0 4A 28
 midi B0 5B 63
 wait 20
 expect cutoff 40
+expect reverb 99
+midi B0 5E 63
+wait 60
 expect space 99
 tap GLO
 wait 60
