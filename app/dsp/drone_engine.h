@@ -343,6 +343,8 @@ typedef struct {                            /* the control step's own */
     uint32_t lfo[DRONE_CLUSTERS], spin;
     float lfo_v[DRONE_CLUSTERS], lfo_r[DRONE_CLUSTERS];     /* where each LFO is, -1 .. 1; its random place */
     uint32_t step;                          /* the gaps' clock: which step, and how far into it */
+    float lead_at, lead_push, under;        /* SOLO: where the drone's pitch is against its root, octaves; the pressure; what's left of the others */
+    uint32_t lead_was;                      /* the drone lead_at is for: it slides home when it's let go */
     float beat, dip, duck[DRONE_CLUSTERS], duck_in, duck_out;    /* how deep; each drone's, 0 .. 1; how fast it goes and comes */
     uint32_t down;                          /* a bit for each drone that's dropped now */
     uint32_t ticks, clk_age;                /* a MIDI clock's, and control steps since the last */
@@ -379,6 +381,11 @@ typedef struct {
     int8_t midi_st;                         /* MIDI transpose, semitones */
     uint8_t midi_held, midi_next, midi_swarm, midi_press;
     uint8_t solo;                           /* 0, or 1 + the one oscillator heard (OSC ZOOM) */
+    uint8_t lead;                           /* SOLO: 0, or 1 + the drone the keys play as a melody, over the others */
+    uint8_t lead_on, lead_press;            /* a key is down; how hard, 0 .. 127: towards wave B */
+    uint8_t lead_duck;                      /* how far the others go down for it: 0 not .. 127 to nothing */
+    int16_t lead_ct;                        /* its note, cents from C4; the drone's own root stays as it is */
+    float lead_glide_k, lead_release_k;
     uint8_t shed;                           /* oscillators given up in each cluster, 0 .. 3 (overload) */
     float morph_k, release_k;               /* one-pole coefficients at DRONE_CTL_HZ */
     volatile uint32_t morph_steps;          /* control steps left of a scene morph; 0 = knobs answer at once */
@@ -428,6 +435,8 @@ float drone_echo_ms(uint32_t v);
 #define DRONE_TONE_AT(v) ((v) ? (v) : 64u)
 float drone_decay_s(uint32_t v);
 const char *drone_shim_name(uint32_t kind);
+void drone_set_lead(drone_t *d, float glide, float release);     /* seconds */
+float drone_level(const drone_t *d, uint32_t n);        /* how much of a drone sounds now, 0 .. 1, without a held key's swell */
 void drone_clock(drone_t *d, uint32_t st);      /* MIDI 0xF8 clock, 0xFA start, 0xFB continue, 0xFC stop: from the control step's interrupt */
 uint32_t drone_gap_down(uint32_t kind, uint32_t step, uint32_t n);      /* of n drones, a bit for each that's down in a step */
 float drone_gap_level(const drone_t *d, uint32_t n);     /* what the gaps leave of a drone now, 0 .. 1 */

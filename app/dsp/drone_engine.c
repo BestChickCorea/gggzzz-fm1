@@ -118,6 +118,12 @@ float drone_fade_s(uint32_t v, int out) { return FADE_S[drone_fade_at(v, out)]; 
 static float tau_k(float seconds) { return 1.0f - fm_expf(-1.0f / (fm_maxf(seconds, 0.001f) * DRONE_CTL_HZ)); }
 void drone_set_release(drone_t *d, float seconds) { d->release_k = tau_k(seconds * 0.33f); }
 
+void drone_set_lead(drone_t *d, float glide, float release)
+{
+    d->lead_glide_k = glide < 0.004f ? 1.0f : tau_k(glide * 0.33f);
+    d->lead_release_k = tau_k(release * 0.33f);
+}
+
 /* where each of the six sits across the stereo width, and how each scatters in a swarm */
 static const float PLACE[DRONE_OSCS] = {0.0f, -0.6f, 0.6f, -1.0f, 1.0f, 0.25f};
 static const float SCATTER[DRONE_OSCS] = {0.05f, -0.31f, 0.27f, -0.62f, 0.55f, 0.83f};
@@ -176,7 +182,8 @@ uint32_t drone_gap_down(uint32_t kind, uint32_t step, uint32_t n)
     }
 }
 
-float drone_gap_level(const drone_t *d, uint32_t n) { return 1.0f - d->ctl.dip * d->ctl.duck[n]; }
+float drone_gap_level(const drone_t *d, uint32_t n) { return d->lead == n + 1u ? 1.0f : 1.0f - d->ctl.dip * d->ctl.duck[n]; }
+float drone_level(const drone_t *d, uint32_t n) { return d->ctl.gate[n] * drone_gap_level(d, n) * (d->lead == n + 1u ? 1.0f : d->ctl.under); }
 
 void drone_clock(drone_t *d, uint32_t st)
 {
@@ -202,6 +209,7 @@ static void control_gaps(drone_t *d)
     uint32_t i, k, n = 0, on = 0, down;
     float len, tau;
     c->dip += (deep - c->dip) * 0.05f;
+    c->under += ((d->lead ? 1.0f - (float)d->lead_duck * U7 : 1.0f) - c->under) * 0.01f;
     if (c->dip < 0.002f && !a->gap)
         c->dip = 0.0f;
     if (c->clk_age < 100000u)
@@ -220,7 +228,7 @@ static void control_gaps(drone_t *d)
             c->beat -= 1.0f, c->step++;
     }
     for (i = 0; i < DRONE_CLUSTERS; i++)
-        if (d->edit[i].on)
+        if (d->edit[i].on && d->lead != i + 1u)             /* (the lead has no gaps) */
             on |= 1u << i, n++;
     down = c->beat < (float)DRONE_LEN_AT(m->len) * (1.0f / 128.0f) ? drone_gap_down(m->kind, c->step, n) : 0u;
     for (i = k = 0, c->down = 0; i < DRONE_CLUSTERS; i++)   /* the pattern goes over the drones that are on, whichever they are */
@@ -271,8 +279,27 @@ static void control_cluster(drone_t *d, uint32_t n)
         const int out = gate < c->gate[n];
         /* 1 - e^-z for a small z, near enough (2 % at the shortest) and no exp in the interrupt */
         const float z = d->punch[PUNCH_PANIC] ? 0.006f : 4.0f / (DRONE_CTL_HZ * drone_fade_s(out ? p->fade_out : p->fade_in, out));
-        c->gate[n] += (gate - c->gate[n]) * (z * (1.0f - 0.5f * z));
+        if (d->lead == n + 1u) {                            /* SOLO: the key is its gate, whether it's latched or not */
+            gate = d->lead_on && !d->punch[PUNCH_PANIC] ? 1.0f : 0.0f;
+            c->gate[n] += (gate - c->gate[n]) * (gate > c->gate[n] ? 0.12f : d->lead_release_k);
+        } else
+            c->gate[n] += (gate - c->gate[n]) * (z * (1.0f - 0.5f * z));
     }
+    if (c->lead_was == n + 1u) {                            /* and its pitch: a key's note, and home again afterwards */
+        const float root = ((float)a->root_ct + ((float)b->root_ct - (float)a->root_ct) * x) * (1.0f / 1200.0f);
+        if (d->lead != n + 1u) {
+            c->lead_at -= c->lead_at * 0.05f;
+            if (fm_fabsf(c->lead_at) < 0.0002f)
+                c->lead_at = 0.0f, c->lead_was = 0;
+        } else if (d->lead_on) {
+            v = (float)d->lead_ct * (1.0f / 1200.0f) - root;
+            c->lead_at += (v - c->lead_at) * (c->gate[n] < 0.02f ? 1.0f : d->lead_glide_k);     /* (from silence: at once) */
+        }
+        bend += c->lead_at;
+        c->lead_push += ((d->lead_on ? (float)d->lead_press * U7 : 0.0f) - c->lead_push) * 0.03f;
+        to_morph += c->lead_push * 0.6f;
+    } else if (d->lead == n + 1u && !c->lead_was)
+        c->lead_was = n + 1u, c->lead_at = c->lead_push = 0.0f;
     if (c->gate[n] < 0.0005f && gate == 0.0f)
         c->gate[n] = 0.0f;
     sw = (float)d->touch[n] * U7;
@@ -284,7 +311,7 @@ static void control_cluster(drone_t *d, uint32_t n)
     sw = c->swell[n];
     v = c->down >> n & 1u ? 1.0f : 0.0f;
     c->duck[n] += (v - c->duck[n]) * (v > c->duck[n] ? c->duck_in : c->duck_out);
-    amp = c->gate[n] * drone_gap_level(d, n);               /* (a held key plays through its gap) */
+    amp = drone_level(d, n);               /* (a held key plays through its gap) */
     amp += sw * (1.0f - amp);                               /* an unlatched cluster sounds while it is held */
     if (d->touch_dest == TOUCH_VOLUME)
         amp += 0.7f * sw * c->gate[n];
@@ -1396,6 +1423,8 @@ void drone_init(drone_t *d, drone_mem_t *mem)
     }
     d->master.cutoff = s.master.cutoff;
     drone_set_release(d, 0.8f);
+    drone_set_lead(d, 0.0f, 0.5f);
+    d->ctl.under = 1.0f;
     d->fx.time = 300.0f * DRONE_SR * 0.001f;
     for (i = 0; i < 4u; i++)
         drone_control_tick(d);                              /* two whole frames: the first claim finds one */

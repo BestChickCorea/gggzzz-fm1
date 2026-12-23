@@ -153,3 +153,17 @@ wait 60
 turn K2 40
 wait 2500
 shot screen-sweep.png
+tap HOME
+wait 60
+tap PLAY
+wait 60
+tap PLAY
+wait 60
+turn SELECT -9
+wait 60
+turn SELECT 3
+wait 2000
+key 9 down 100 0
+wait 1200
+shot screen-soloplay.png
+key 9 up

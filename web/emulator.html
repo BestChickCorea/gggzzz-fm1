@@ -410,7 +410,7 @@ function blit(fb) {
 let zoomed = 'play';
 function lights(d) {
   /* the page that's up, from its button: in Zoom and Chord the keys are notes, so say which */
-  const mode = d.lit >>> 4 & 1 || d.lit >>> 9 & 1 ? 'notes' : 'play';
+  const mode = d.lit >>> 4 & 1 || d.lit >>> 9 & 1 || (d.lit >>> 10 & 1 && !((d.lit | d.dim) >>> 1 & 1)) ? 'notes' : 'play';
   if (mode !== zoomed) {
     zoomed = mode;
     WHITE.forEach((k, w) => {
