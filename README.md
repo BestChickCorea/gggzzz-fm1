@@ -37,7 +37,7 @@ Clone it with `--recursive`: fm1-base is a submodule.
 
 ## The controls
 
-`PARAM` in `app/app.c` has every control once: its name, range, how it reads and what it belongs to (a drone, an oscillator, the
+`PARAM` in `app/controls.inc` has every control once: its name, range, how it reads and what it belongs to (a drone, an oscillator, the
 whole sound, a setting). `LAYOUT` says where each page puts them. Add a control there, not in a page.
 
 ## Where this departs from the build document
