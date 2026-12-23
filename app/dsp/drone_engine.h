@@ -161,6 +161,18 @@ typedef struct {
     uint8_t every;                          /* each lasts 1 << every of the gaps' steps, 0 .. 5 */
     uint8_t chords;                         /* a bit for each drone with a chord inside */
 } moves_t;
+/* A chord progression, a scene's: up to eight chords in turn. It plays over what the drones are set to and changes none of
+ * it: each drone keeps its register and takes the chord there, whole or a note of it. 32 bytes, stored by the app */
+typedef struct {
+    uint8_t steps;                          /* 0 off .. 8 */
+    uint8_t every;                          /* each lasts so many of the gaps' steps: 1 + log2 (1 .. 7); 0 = never set: 4 */
+    uint8_t glide;                          /* 0 at once .. 127 slowly */
+    uint8_t voicing, each, just;            /* as the CHORD page has them; each: 1 = a note a drone */
+    int8_t root[8];                         /* semitones from C4 */
+    uint8_t chord[8];
+    uint8_t rsv[10];
+} prog_t;
+#define DRONE_PROG_AT(v) ((v) ? (v) - 1u : 2u)
 enum { LANE_CUTOFF, LANE_RESO, LANE_FOLD, LANE_PITCH, DRONE_LANES };
 #define DRONE_LANE_NOTES 14
 #define DRONE_STEPS_AT(v) ((v) ? (v) : 8u)
@@ -353,6 +365,8 @@ typedef struct {                            /* the control step's own */
     uint32_t step;                          /* the gaps' clock: which step, and how far into it */
     float lead_at, lead_push, under;        /* SOLO: where the drone's pitch is against its root, octaves; the pressure; what's left of the others */
     uint32_t lead_was;                      /* the drone lead_at is for: it slides home when it's let go */
+    uint32_t prog_at;                       /* the progression's step, 0 .. 7 */
+    float prog_k;
     uint32_t run;                           /* the runner's step, 0 .. 7 */
     float run_v[3], run_k, run_at[DRONE_NOSC];      /* its lanes on their way; each oscillator's shift, octaves */
     float beat, dip, duck[DRONE_CLUSTERS], duck_in, duck_out;    /* how deep; each drone's, 0 .. 1; how fast it goes and comes */
@@ -394,6 +408,8 @@ typedef struct {
     uint8_t lead;                           /* SOLO: 0, or 1 + the drone the keys play as a melody, over the others */
     uint8_t lead_on, lead_press;            /* a key is down; how hard, 0 .. 127: towards wave B */
     uint8_t lead_duck;                      /* how far the others go down for it: 0 not .. 127 to nothing */
+    prog_t prog;
+    uint8_t prog_hold;                      /* 1 + the step to stay on while it's edited; 0: they go round */
     uint8_t scale_chords;                   /* chords keep to the scale, too */
     uint16_t scale;                         /* the notes there are: a bit each, C .. B; 0xFFF all */
     int16_t lead_ct;                        /* its note, cents from C4; the drone's own root stays as it is */
@@ -447,6 +463,8 @@ float drone_echo_ms(uint32_t v);
 #define DRONE_TONE_AT(v) ((v) ? (v) : 64u)
 float drone_decay_s(uint32_t v);
 const char *drone_shim_name(uint32_t kind);
+int32_t drone_prog_ct(const drone_t *d, uint32_t n, uint32_t i, int32_t ct);      /* where the progression has oscillator i of drone n, that would be at ct (cents from C4) */
+int drone_prog_valid(const prog_t *p);
 int32_t drone_snap(const drone_t *d, int32_t st);       /* the scale's nearest note to st, semitones from C4 (between two: the lower) */
 int32_t drone_walk(const drone_t *d, int32_t st, int32_t n);     /* n notes of the scale up from it, or down */
 void drone_snap_all(drone_t *d);        /* every root to the scale, and every oscillator that has a note of its own */
@@ -481,6 +499,7 @@ const char *drone_spread_name(uint32_t t);
 /* ------------------------------------------------------------ layout checks --- */
 _Static_assert(sizeof(osc_param_t) == 6, "osc_param_t");
 _Static_assert(sizeof(cluster_t) == 48, "cluster_t: stored in flash");
+_Static_assert(sizeof(prog_t) == 32, "prog_t: stored in flash");
 _Static_assert(sizeof(moves_t) == DRONE_MOVES, "moves_t: spread over spare bytes in a scene");
 _Static_assert(sizeof(drone_scene_t) == 480, "drone_scene_t: stored in flash");
 _Static_assert(sizeof(drone_scene_t) * DRONE_SCENES <= 3840, "the scenes: one fm1-base store object");

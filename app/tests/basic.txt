@@ -384,6 +384,9 @@ expect page 6
 expect second 1
 tap SEQ
 wait 60
+expect page 11
+tap SEQ
+wait 60
 expect page 6
 expect second 0
 tap SEQ
@@ -645,6 +648,9 @@ turn K2 -1
 wait 1000
 tap SEQ
 wait 60
+tap SEQ
+wait 60
+expect page 6
 turn K4 -200
 wait 1000
 expect spread1 0
@@ -1448,3 +1454,114 @@ wait 60
 turn K1 -1
 wait 500
 expect scale 4095
+# PROG: four chords played in, one a key; they go round; the drones' own notes stay under them
+tap HOME
+wait 60
+key 25 down 100 0
+wait 60
+key 25 up
+wait 5000
+key 14 down 100 0
+wait 60
+key 14 up
+wait 5000
+expect on 15
+expect chords 0
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect page 11
+key 7 down 100 0
+wait 60
+key 7 up
+wait 600
+expect chords 1
+expect pstep 1
+expect proot1 0
+turn K1 -20
+wait 1500
+expect pchord1 0
+key 4 down 100 0
+wait 60
+key 4 up
+wait 600
+expect chords 2
+expect pstep 2
+expect proot2 -3
+turn K1 1
+wait 300
+expect pchord2 1
+expect pchord1 0
+key 0 down 100 0
+wait 60
+key 0 up
+wait 600
+key 2 down 100 0
+wait 60
+key 2 up
+wait 600
+expect chords 4
+expect pstep 4
+expect pchord4 1
+expect progat 4
+expect root1 -2400
+expect root4 0
+turn K1 -1
+wait 300
+wait 2500
+turn SELECT -3
+wait 700
+expect progat 1
+expect sung1 24
+tap HOME
+wait 60
+expect chords 4
+turn SELECT -9
+wait 1000
+turn SELECT 3
+wait 1000
+expect cluster 4
+# undone a chord at a time; a scene keeps it, and one without has none
+tap REC
+wait 500
+expect pchord4 1
+press REC
+wait 800
+release REC
+wait 100
+expect pchord4 0
+tap SAVE
+wait 60
+key 26 down 100 0
+wait 1000
+key 26 up
+wait 500
+key 14 down 100 0
+wait 60
+key 14 up
+wait 3000
+expect chords 0
+key 26 down 100 0
+wait 60
+key 26 up
+wait 3000
+expect chords 4
+expect proot2 -3
+expect pchord2 1
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+turn K3 -8
+wait 1500
+expect chords 0
+expect proot2 -3
+turn K3 4
+wait 1000
+expect chords 4
+expect pchord2 1

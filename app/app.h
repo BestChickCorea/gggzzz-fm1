@@ -6,7 +6,7 @@
 
 #define APP_NAME "GGGZZZ"
 #ifndef APP_VERSION                      /* a release build passes its own (base/tools/build.py --release X.Y) */
-#define APP_VERSION "0.17-dev"
+#define APP_VERSION "0.18-dev"
 #endif
 #define APP_SPLASH_RGB RGB(255, 170, 40)
 #define APP_BLOCK 128u                   /* frames per audio block, 2.9 ms: DRONE_BLOCK */
@@ -15,13 +15,13 @@
 #define APP_OVERLOAD                     /* app_overload: the render ran over 90 % */
 
 /* the store: the scenes, the settings, the panel's calibration, in flash (each a pair of sectors) */
-enum { OBJ_SCENES, OBJ_SETTINGS, OBJ_PANEL, OBJ_NOBJ };
-#define APP_STORE_MAP {0xD0000u, 0xD2000u, 0xDC000u}
+enum { OBJ_SCENES, OBJ_SETTINGS, OBJ_PANEL, OBJ_PROGS, OBJ_NOBJ };     /* (their numbers are in their records: new ones go last) */
+#define APP_STORE_MAP {0xD0000u, 0xD2000u, 0xDC000u, 0xD4000u}
 
 /* backup and restore over USB: the scenes and the settings, not the panel's calibration (the unit's own) */
-#define APP_BACKUP_OBJS {OBJ_SCENES, OBJ_SETTINGS}
+#define APP_BACKUP_OBJS {OBJ_SCENES, OBJ_SETTINGS, OBJ_PROGS}
 #define APP_BACKUP_MAGIC 0x315A5A42u     /* "BZZ1", little-endian */
-#define APP_BACKUP_VERSION 3u             /* 2: movement in each scene; 3: the reverb */
+#define APP_BACKUP_VERSION 4u             /* 2: movement in each scene; 3: the reverb; 4: the progressions */
 #define APP_BACKUP_VERSION_MIN 1u         /* a backup from 0.1 or 0.2 restores too: storage_load reads its scenes */
 #define APP_BACKUP_WHAT "replaces all 8 scenes"
 int app_backup_playing(void);

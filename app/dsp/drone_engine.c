@@ -261,6 +261,11 @@ static void control_gaps(drone_t *d)
     for (i = k = 0, c->down = 0; i < DRONE_CLUSTERS; i++)   /* the pattern goes over the drones that are on, whichever they are */
         if (on >> i & 1u)
             c->down |= (down >> k++ & 1u) << i;
+    if (d->prog.steps) {                                    /* the progression, by the same clock, at its own pace */
+        const float g = (float)d->prog.glide * U7;
+        c->prog_at = d->prog_hold ? d->prog_hold - 1u : (c->step >> DRONE_PROG_AT(d->prog.every)) % d->prog.steps;
+        c->prog_k = 0.002f / (0.008f + g * g * 1.2f);
+    }
     {   /* the runner, by the same clock */
         const uint32_t e = m->every < 6u ? m->every : 5u, steps = DRONE_STEPS_AT(m->steps) & 15u;
         c->run = (c->step >> e) % (steps ? steps : 8u) & 7u;
@@ -391,7 +396,11 @@ static void control_cluster(drone_t *d, uint32_t n)
             vol = 0.0f;
         l = vol * (0.7071f - 0.5f * pan - 0.2071f * pan * pan);         /* equal power, within 0.4 dB */
         r = vol * (0.7071f + 0.5f * pan - 0.2071f * pan * pan);
-        c->oct[s] += (oct - c->oct[s]) * k;
+        if (d->prog.steps && d->lead != n + 1u) {
+            oct = (float)drone_prog_ct(d, n, i, (int32_t)(oct * 1200.0f + 60000.5f) - 60000) * (1.0f / 1200.0f);
+            c->oct[s] += (oct - c->oct[s]) * c->prog_k;
+        } else
+            c->oct[s] += (oct - c->oct[s]) * k;
         {   /* the runner's pitch lane: so many notes of the scale from where this one is, so chords stay chords of the scale */
             float to = 0.0f;
             if (walk) {
@@ -1130,21 +1139,68 @@ static int32_t chord_voice(const chord_t *c, const int8_t *a, int just, int32_t 
     return just ? PURE[t % 12] : 0;
 }
 
+/* st semitones over a note, kept to the scale. In a scale of seven notes by its place in the chord: a third is the scale's
+ * third there, whichever it is, so a chord on any note of it is that note's own chord. In any other, the nearest note */
+static int32_t keep(const drone_t *d, int32_t note, int32_t st)
+{
+    static const uint8_t PLACE_OF[12] = {0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6};
+    uint32_t m = d->scale & 0xFFFu, n = 0;
+    if (!d->scale_chords)
+        return st;
+    for (; m; m &= m - 1u)
+        n++;
+    if (n != 7u || !in_scale(d, note))
+        return drone_snap(d, note + st) - note;
+    return drone_walk(d, note, (int32_t)PLACE_OF[(uint32_t)(st + 120) % 12u] + 7 * ((st + 120) / 12 - 10)) - note;
+}
 /* a chord's voice over a note, as the scale leaves it: moved, it's a keyboard's semitone again */
 static int32_t voice_at(const drone_t *d, int32_t note, const chord_t *c, const int8_t *a, int just, int32_t *st)
 {
     const int32_t ct = chord_voice(c, a, just, st), was = *st;
-    if (d->scale_chords)
-        *st = drone_snap(d, note + was) - note;
+    *st = keep(d, note, was);
     return *st == was ? ct : 0;
+}
+/* t moved by octaves to within six semitones of home */
+static int32_t near(int32_t t, int32_t home)
+{
+    while (t - home > 6)
+        t -= 12;
+    while (t - home < -6)
+        t += 12;
+    return t;
+}
+int32_t drone_prog_ct(const drone_t *d, uint32_t n, uint32_t i, int32_t ct)
+{
+    const prog_t *p = &d->prog;
+    const uint32_t at = d->ctl.prog_at & 7u;
+    const chord_t *h = &CHORD[p->chord[at] % DRONE_CHORDS];
+    const int32_t own = d->edit[n].root_ct, home = semis(own), root = drone_snap(d, p->root[at]);
+    int32_t st, over;
+    if (!p->steps || d->lead == n + 1u)
+        return ct;
+    if (p->each) {                                          /* a note a drone: the nearest of its own to where it was. Its spread stays */
+        over = voice_at(d, root, h, VOICE[p->voicing % DRONE_VOICINGS][n], p->just, &st);
+        return ct + (near(root + st, home) - home) * 100 + over;
+    }
+    over = voice_at(d, root, h, VOICE6[p->voicing % DRONE_VOICINGS][i], p->just, &st);
+    return (near(root, home) + st) * 100 + over + own - home * 100;     /* (a drone's own detune stays) */
+}
+int drone_prog_valid(const prog_t *p)
+{
+    uint32_t i;
+    if (p->steps > 8u || p->every > 7u || p->glide > 127u || p->voicing >= DRONE_VOICINGS || p->each > 1u || p->just > 1u)
+        return 0;
+    for (i = 0; i < 8u; i++)
+        if (p->root[i] < -24 || p->root[i] > 24 || p->chord[i] >= DRONE_CHORDS)
+            return 0;
+    return 1;
 }
 uint32_t drone_chord_mask_at(const drone_t *d, int32_t note, uint32_t c)
 {
     uint32_t i, m = 0;
     int32_t st;
     for (i = 0; i < CHORD[c % DRONE_CHORDS].n; i++) {
-        st = CHORD[c % DRONE_CHORDS].t[i];
-        st = d->scale_chords ? drone_snap(d, note + st) - note : st;
+        st = keep(d, note, CHORD[c % DRONE_CHORDS].t[i]);
         m |= 1u << ((uint32_t)(st + 24) % 12u);
     }
     return m;
@@ -1152,12 +1208,18 @@ uint32_t drone_chord_mask_at(const drone_t *d, int32_t note, uint32_t c)
 const char *drone_chord_name_at(const drone_t *d, int32_t note, uint32_t c)
 {
     const uint32_t m = drone_chord_mask_at(d, note, c);
+    static const struct { uint16_t m; const char *name; } ALSO[] = {      /* what a scale makes that isn't on the list */
+        {0x449, "MIN7B5"}, {0x111, "AUG"}, {0x911, "MAJ7#5"}, {0x889, "MINMAJ7"}, {0x249, "DIM7"}, {0x83, "SUSB2"}, {0xC1, "SUS#4"}, {0x41, "FLAT 5TH"},
+        {0x44D, "MIN9B5"}, {0x495, "DOM9"}, {0x48B, "MIN7B9"}, {0x44B, "M7B5B9"}, {0x8D, "MIN ADD9"}, {0x8B, "MIN ADDB9"}, {0x461, "QUARTAL"}, {0x841, "QUARTAL"}, {0x4A1, "7 SUS4"}};
     uint32_t i;
     if (m == drone_chord_mask(c))
         return CHORD[c % DRONE_CHORDS].name;
     for (i = 0; i < DRONE_CHORDS; i++)                      /* what it has become, if that has a name */
         if (m == drone_chord_mask(i))
             return CHORD[i].name;
+    for (i = 0; i < sizeof ALSO / sizeof ALSO[0]; i++)
+        if (m == ALSO[i].m)
+            return ALSO[i].name;
     return "IN SCALE";
 }
 void drone_snap_all(drone_t *d)
@@ -1213,6 +1275,8 @@ void drone_chord_inside(drone_t *d, uint32_t n, int32_t note, uint32_t chord, ui
         ct = voice_at(d, note, &CHORD[chord % DRONE_CHORDS], VOICE6[voicing % DRONE_VOICINGS][i], just, &st);
         while (st > 24)
             st -= 12;
+        while (st < -24)
+            st += 12;
         c->osc[i].offset_st = (int8_t)st;
         c->osc[i].fine_ct = (int8_t)ct;
     }

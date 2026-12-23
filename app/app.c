@@ -87,6 +87,7 @@ typedef struct {
 #define SET_SIZE_16 20u
 static settings_t set;
 static drone_scene_t scenes[DRONE_SCENES];
+static prog_t progs[DRONE_SCENES];               /* and each one's progression, an object of its own: the scenes' is full */
 
 static const uint16_t TIMES[] = {1, 2, 5, 10, 20, 30, 40, 60, 80, 100, 120, 150};     /* tenths of a second */
 #define NTIMES ((int32_t)(sizeof TIMES / sizeof TIMES[0]))
@@ -157,6 +158,10 @@ static void storage_load(void)
     for (i = 0; i < DRONE_SCENES; i++)
         if (n != (int)sizeof scenes || !drone_scene_valid(&scenes[i]))
             drone_scene_factory(i, &scenes[i]);
+    n = plat_store_load(OBJ_PROGS, progs, sizeof progs);
+    for (i = 0; i < DRONE_SCENES; i++)
+        if (n != (int)sizeof progs || !drone_prog_valid(&progs[i]))
+            memset(&progs[i], 0, sizeof progs[i]);
 }
 
 void app_init(void)
@@ -167,6 +172,7 @@ void app_init(void)
     settings_apply();
     f = plat_lock();
     drone_scene_recall(&eng, &scenes[set.scene], 0.1f);
+    eng.prog = progs[set.scene];
     app_panic();                                 /* it starts silent: a white key brings a cluster in */
     plat_unlock(f);
     touch_on(1);
@@ -174,8 +180,8 @@ void app_init(void)
 }
 
 /* --------------------------------------------------------------------- UI --- */
-enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG_FADE, PG_SWEEP, PG_SOLO, PG_RUN, NPAGES };
-static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES", "SWEEP", "SOLO", "RUNNER"};
+enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG_FADE, PG_SWEEP, PG_SOLO, PG_RUN, PG_PROG, NPAGES };
+static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES", "SWEEP", "SOLO", "RUNNER", "PROG"};
 static struct {
     uint32_t keys, btn, down_at[NKEYS];
     uint32_t msg_until, set_at, held_at, loud_at, write_at, saves;
@@ -187,6 +193,8 @@ static struct {
     uint8_t all, osc_all;                        /* SELECT past 8 (or past 6 in OSC ZOOM): every one of them */
     uint8_t all_was;                             /* the selection before CHORD, which keeps its own */
     uint8_t save_key, rec_done, copy_from;
+    uint8_t pstep, pstep_all, prog_went, progs_new;      /* PROG: as RUNNER's; a key has set the step SELECT is on */
+    uint32_t prog_ms;                            /* when it was last edited: it stays on that step a moment */
     uint8_t step, step_all, lane;                /* RUNNER: the step SELECT is on, or all of them; which lane */
     uint8_t spread_was[DRONE_CLUSTERS];          /* each drone's spread before a chord went into it */
     uint8_t chord_went;                          /* AFTER KEY = NEXT: a key has put its chord in the selected drone */
@@ -277,7 +285,7 @@ typedef struct { const char *name; char val[20]; uint8_t frac, mixed; } knob_t; 
 /* ---- undo (REC) and redo (REC held): whole scenes, before each change. hist[at] is where we are, not stored until
  * we leave it; below it what was, above it what was undone ---- */
 #define UNDOS 14u
-typedef struct { drone_scene_t s; uint8_t scene, dirty; } undo_t;
+typedef struct { drone_scene_t s; prog_t p; uint8_t scene, dirty; } undo_t;
 static PLAT_POOL undo_t hist[UNDOS + 1u];
 static uint8_t hist_at, hist_top;
 
@@ -285,6 +293,7 @@ static void hist_keep(undo_t *u)
 {
     memset(&u->s, 0, sizeof u->s);
     drone_scene_capture(&eng, &u->s);
+    u->p = eng.prog;
     u->scene = ui.scene;
     u->dirty = ui.dirty;
 }
@@ -292,7 +301,8 @@ static void hist_keep(undo_t *u)
 static void undo_mark(void)                      /* before a change */
 {
     hist_keep(&hist[hist_at]);
-    if (hist_at && !memcmp(&hist[hist_at - 1u].s, &hist[hist_at].s, sizeof hist[0].s)) {
+    if (hist_at && !memcmp(&hist[hist_at - 1u].s, &hist[hist_at].s, sizeof hist[0].s)
+        && !memcmp(&hist[hist_at - 1u].p, &hist[hist_at].p, sizeof hist[0].p)) {
         hist_top = hist_at;                      /* (nothing had changed since the last mark) */
         return;
     }
@@ -321,6 +331,7 @@ static void undo_go(int back)
     for (i = 0; i < DRONE_CLUSTERS; i++)         /* what's sounding stays sounding: undo changes settings, not playing */
         on[i] = eng.edit[i].on;
     drone_scene_recall(&eng, &u->s, 0.3f);
+    eng.prog = u->p;
     for (i = 0; i < DRONE_CLUSTERS; i++)
         eng.edit[i].on = on[i];
     plat_unlock(f);
@@ -498,13 +509,14 @@ enum {
     P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO,
     P_REVERB, P_DECAY, P_SHIMMER, P_SHIM_KIND, P_TONE, 
     P_GAP, P_SPEED, P_SWELL, P_LEN, P_PATTERN, P_SW_RATE, P_TO_CUT, P_TO_RESO, P_TO_FOLD, P_TO_VOWEL, P_SW_SHAPE,
-    P_STEP, P_STEP_NOTE, P_SMOOTH, P_STEPS, P_EVERY, P_LAST_SOUND = P_EVERY,
+    P_STEP, P_STEP_NOTE, P_SMOOTH, P_STEPS, P_EVERY,
+    P_PR_CHORD, P_PR_ROOT, P_PR_STEPS, P_PR_EVERY, P_PR_GLIDE, P_PR_VOICING, P_LAST_SOUND = P_PR_VOICING,
     P_CHORD, P_VOICING, P_EACH, P_TUNING, P_AFTER, P_GLIDE, P_SNAP, P_LAST_CHORD = P_SNAP,
     P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_LANE, P_SCALE, P_KEY, P_CHORDS_IN, NPARAMS
 };
 /* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
 enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DECAY, R_SPEED, R_SPCT, R_DEG, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
-       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS };
+       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_COUNT, R_SEMI };
 typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
 static const param_t PARAM[NPARAMS] = {
     [P_NONE] = {"", 0, 0, R_LIST, 0},
@@ -533,6 +545,8 @@ static const param_t PARAM[NPARAMS] = {
     [P_STEP] = {"STEP", -64, 64, R_SPCT, 1}, [P_STEP_NOTE] = {"STEP", -DRONE_LANE_NOTES, DRONE_LANE_NOTES, R_DEG, 1}, [P_SMOOTH] = {"SMOOTH", 0, 127, R_PCT, 1},
     [P_STEPS] = {"STEPS", 1, 8, R_NUM, 1}, [P_EVERY] = {"EACH LASTS", 0, 5, R_EVERY, 1}, [P_LANE] = {"LANE", 0, DRONE_LANES - 1, R_LANE, 1},
     [P_SCALE] = {"SCALE", 0, (int16_t)(NSCALES - 1u), R_SCALE, 1}, [P_KEY] = {"KEY", 0, 11, R_KEY, 1}, [P_CHORDS_IN] = {"CHORDS", 0, 1, R_CHORDS, 1},
+    [P_PR_CHORD] = {"CHORD", 0, DRONE_CHORDS - 1, R_CHORD, 1}, [P_PR_ROOT] = {"ROOT", -24, 24, R_SEMI, 1}, [P_PR_STEPS] = {"CHORDS", 0, 8, R_COUNT, 1},
+    [P_PR_EVERY] = {"EACH LASTS", 0, 6, R_EVERY, 1}, [P_PR_GLIDE] = {"GLIDE", 0, 127, R_PCT, 1}, [P_PR_VOICING] = {"VOICING", 0, DRONE_VOICINGS - 1, R_VOICING, 1},
     [P_SNAP] = {"SNAP ALL", 0, 1, R_RESET, 1},
     [P_CHORD] = {"CHORD", 0, DRONE_CHORDS - 1, R_CHORD, 1}, [P_VOICING] = {"VOICING", 0, DRONE_VOICINGS - 1, R_VOICING, 1},
     [P_EACH] = {"EACH GETS", 0, 1, R_EACH, 1},
@@ -557,6 +571,7 @@ static const uint8_t LAYOUT[NPAGES][2][6] = {
     [PG_SWEEP] = {{P_SW_RATE, P_TO_CUT, P_TO_RESO, P_TO_FOLD, P_TO_VOWEL, P_SW_SHAPE}, {P_NONE}},       /* MOTION's third */
     [PG_SOLO] = {{P_VOL, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_TABLE, P_WAVE_A}, {P_NONE}},         /* PERFORM's second */
     [PG_RUN] = {{P_STEP, P_SMOOTH, P_STEPS, P_EVERY, P_LANE, P_SPEED}, {P_NONE}},                       /* FADES' third */
+    [PG_PROG] = {{P_PR_CHORD, P_PR_ROOT, P_PR_STEPS, P_PR_EVERY, P_PR_GLIDE, P_PR_VOICING}, {P_NONE}},   /* CHORD's third */
 };
 static int two_rows(void)
 {
@@ -588,6 +603,10 @@ static uint32_t param_next(uint32_t k)           /* what the page's button would
         return LAYOUT[PG_SOLO][0][k];
     if (ui.page == PG_RUN)
         return LAYOUT[PG_FADE][0][k];
+    if (ui.page == PG_PROG)
+        return LAYOUT[PG_CHORD][0][k];
+    if (ui.page == PG_CHORD && ui.second)
+        return LAYOUT[PG_PROG][0][k];
     if (ui.page == PG_FADE && ui.second)
         return ui.lane == LANE_PITCH && !k ? (uint32_t)P_STEP_NOTE : LAYOUT[PG_RUN][0][k];
     if (ui.page == PG_MOTION && ui.second)
@@ -653,6 +672,12 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_SCALE: return set.scale;
     case P_KEY: return set.key;
     case P_CHORDS_IN: return set.free_chords;
+    case P_PR_CHORD: return eng.prog.chord[n & 7u];
+    case P_PR_ROOT: return eng.prog.root[n & 7u];
+    case P_PR_STEPS: return eng.prog.steps;
+    case P_PR_EVERY: return (int32_t)DRONE_PROG_AT(eng.prog.every);
+    case P_PR_GLIDE: return eng.prog.glide;
+    case P_PR_VOICING: return eng.prog.voicing;
     case P_REVERB: return eng.room.mix;
     case P_DECAY: return (int32_t)DRONE_DECAY_AT(eng.room.decay);
     case P_SHIMMER: return eng.room.shimmer;
@@ -745,6 +770,12 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_KEY: set.key = u; break;
     case P_CHORDS_IN: set.free_chords = u; break;
     case P_SNAP: if (v) { scale_apply(); drone_glide(&eng, 0.5f); drone_snap_all(&eng); ui.dirty = 1; } break;
+    case P_PR_CHORD: eng.prog.chord[n & 7u] = u; break;
+    case P_PR_ROOT: eng.prog.root[n & 7u] = (int8_t)v; break;
+    case P_PR_STEPS: eng.prog.steps = u; break;
+    case P_PR_EVERY: eng.prog.every = (uint8_t)(u + 1u); break;
+    case P_PR_GLIDE: eng.prog.glide = u; break;
+    case P_PR_VOICING: eng.prog.voicing = u; break;
     case P_REVERB: eng.room.mix = u; break;
     case P_DECAY: eng.room.decay = u; break;
     case P_SHIMMER: eng.room.shimmer = u; break;
@@ -752,8 +783,8 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_TONE: eng.room.tone = u; break;
     case P_CHORD: set.chord = u; break;
     case P_VOICING: set.chord_how = (uint8_t)((set.chord_how & ~3u) | u); break;
-    case P_EACH: set.chord_how = (uint8_t)((set.chord_how & ~32u) | (v ? 32u : 0u)); break;
-    case P_TUNING: set.chord_how = (uint8_t)((set.chord_how & ~8u) | (v ? 8u : 0u)); break;
+    case P_EACH: set.chord_how = (uint8_t)((set.chord_how & ~32u) | (v ? 32u : 0u)); eng.prog.each = (uint8_t)(v != 0); break;
+    case P_TUNING: set.chord_how = (uint8_t)((set.chord_how & ~8u) | (v ? 8u : 0u)); eng.prog.just = (uint8_t)(v == 0); break;
     case P_AFTER: set.chord_how = (uint8_t)((set.chord_how & ~16u) | (v ? 16u : 0u)); break;
     case P_GLIDE: set.glide = (uint8_t)(v + 1); break;
     case P_TIME: set.morph_i = u; break;
@@ -774,6 +805,8 @@ static uint32_t targets(uint32_t id)
 {
     if (id == P_EACH && one_drone())             /* (one drone always gets the whole chord) */
         return 0;
+    if (id == P_PR_CHORD || id == P_PR_ROOT)
+        return ui.pstep_all && eng.prog.steps ? (1u << eng.prog.steps) - 1u : 1u << ui.pstep;
     if (id == P_STEP || id == P_STEP_NOTE)
         return ui.step_all ? (1u << DRONE_STEPS_AT(eng.moves.steps)) - 1u : 1u << ui.step;
     if (id > P_LAST_OSC)
@@ -785,7 +818,7 @@ static uint32_t targets(uint32_t id)
 /* the one whose value is shown: the last one chosen, where it's among them */
 static uint32_t lead(uint32_t id, uint32_t t)
 {
-    uint32_t n = id == P_STEP || id == P_STEP_NOTE ? ui.step : id > P_LAST_OSC ? 0u : id > P_LAST_DRONE ? ui.osc : ui.cl;
+    uint32_t n = id == P_PR_CHORD || id == P_PR_ROOT ? ui.pstep : id == P_STEP || id == P_STEP_NOTE ? ui.step : id > P_LAST_OSC ? 0u : id > P_LAST_DRONE ? ui.osc : ui.cl;
     while (t && !(t >> n & 1u))
         n = (n + 1u) % 8u;
     return n;
@@ -822,6 +855,8 @@ static void param_text(uint32_t id, int32_t x, char *v)
     case R_SPCT: put(put_sgn(v, (x * 100 + (x < 0 ? -32 : 32)) / 64), "%"); break;
     case R_DEG: put_sgn(v, x); break;
     case R_NUM: put_n(v, x); break;
+    case R_COUNT: if (x) put_n(v, x); else put(v, "OFF"); break;
+    case R_SEMI: put_name(v, x * 100); break;
     case R_EVERY: put(put_n(v, 1 << x), x ? " STEPS" : " STEP"); break;
     case R_LANE: { static const char *const N[DRONE_LANES] = {"CUTOFF", "RESONANCE", "BUZZ", "PITCH"}; put(v, N[x & 3]); break; }
     case R_SCALE: put(v, SCALES[x].name); break;
@@ -880,6 +915,30 @@ static void param_show(uint32_t id, knob_t *o)
         o->frac = (uint8_t)((x - p->lo) * 127 / (p->hi - p->lo));
 }
 
+/* PROG: a step is about to be set. Past the end, the progression grows to it, like the step before; the first of all takes
+ * over how the CHORD page has things. It stays on this step while it's worked on, so you hear it */
+static void prog_touch(void)
+{
+    prog_t *p = &eng.prog;
+    uint32_t i, any = 0;
+    if (!p->steps && !p->every)
+        p->every = 1u + 2u, p->voicing = (uint8_t)voicing(), p->each = (uint8_t)note_each(), p->just = (uint8_t)pure();
+    for (i = p->steps; i <= ui.pstep; i++) {
+        p->chord[i] = i ? p->chord[i - 1u] : set.chord;
+        p->root[i] = i ? p->root[i - 1u] : 0;
+    }
+    if (p->steps <= ui.pstep)
+        p->steps = (uint8_t)(ui.pstep + 1u);
+    for (i = 0; i < DRONE_CLUSTERS; i++)
+        any |= eng.edit[i].on;
+    for (i = 0; !any && i < 5u; i++)
+        eng.edit[i].on = 1;
+    eng.prog_hold = (uint8_t)(ui.pstep + 1u);
+    ui.prog_ms = plat_ms();
+    ui.dirty = 1;
+    ui.redraw = 1;
+}
+
 /* a knob: k 0-3 KNOB 1-4, 4 PRESETS, 5 ALGORITHM. Slowly, a detent is the finest step there is; quickly, it goes 3 and
  * then 6 times as far. A choice always goes one along */
 static void knob_turn(uint32_t k, int32_t n)
@@ -905,6 +964,13 @@ static void knob_turn(uint32_t k, int32_t n)
         return;
     if (id <= P_LAST_CHORD)
         gesture(id);
+    if (id == P_PR_CHORD || id == P_PR_ROOT)
+        prog_touch();
+    else if (id == P_PR_STEPS && n > 0 && !eng.prog.steps && !eng.prog.every) {     /* (none yet: the first) */
+        ui.pstep = 0;
+        prog_touch();
+        n = 0;
+    }
     if (p->reads >= R_LIST) {
         to = clamp(param_get(id, lead(id, t)) + n, p->lo, p->hi);
         for (i = 0; i < 8u; i++)
@@ -953,6 +1019,9 @@ static void page_to(uint32_t p)
         ui.all = ui.all_was;
     ui.saving = ui.save_key = ui.second = 0;
     ui.page = (uint8_t)p;
+    eng.prog_hold = ui.prog_went = 0;
+    if (ui.pstep >= eng.prog.steps)
+        ui.pstep = 0;
     eng.solo = 0;
     eng.lead = eng.lead_on = 0;                  /* (the drone goes back to its own note, and sounds if it's latched) */
     eng.listen = 0;
@@ -972,7 +1041,11 @@ static void scene_name(char *p, uint32_t i) { put(put(put_n(p, (int32_t)i + 1), 
 static void scenes_write(void)
 {
     char t[20];
-    const int rc = backup_held ? -1 : plat_store_save(OBJ_SCENES, scenes, sizeof scenes);
+    int rc = backup_held ? -1 : plat_store_save(OBJ_SCENES, scenes, sizeof scenes);
+    if (!rc && ui.progs_new) {
+        rc = plat_store_save(OBJ_PROGS, progs, sizeof progs);
+        ui.progs_new = (uint8_t)(rc != 0);
+    }
     ui.write_at = 0;
     if (!backup_held)
         settings_save();                         /* (the one pause does for both) */
@@ -990,6 +1063,10 @@ static void scene_save(uint32_t i)
         put_n(put(ui.name, "SCENE "), (int32_t)i + 1);
     memcpy(scenes[i].name, ui.name, sizeof ui.name);
     drone_scene_capture(&eng, &scenes[i]);
+    if (memcmp(&progs[i], &eng.prog, sizeof progs[i])) {
+        progs[i] = eng.prog;
+        ui.progs_new = 1;                        /* (written only when there's a new one: the pause is shorter) */
+    }
     ui.saving = ui.dirty = 0;
     set.scene = ui.scene = (uint8_t)i;
     hush = 1;
@@ -1017,6 +1094,7 @@ static void scene_key(uint32_t i)                /* an upper white key went down
         ui.blended = (uint8_t)(i + 1u);
     } else {
         drone_scene_recall(&eng, &scenes[i], secs(set.morph_i));
+        eng.prog = progs[i];
         ui.scene = (uint8_t)i;
         ui.blended = 0;
     }
@@ -1082,6 +1160,24 @@ static void chord_key(uint32_t k)
         ann_say(t, 0, ANN_NOW);
 }
 
+/* PROG: a key is the step's root, and the next key goes to the next step: play them in. The chord's kind is the one before's */
+static void prog_key(uint32_t k)
+{
+    char t[24], *p;
+    undo_mark();
+    if (ui.prog_went && !ui.pstep_all)
+        ui.pstep = (uint8_t)((ui.pstep + 1u) & 7u);
+    ui.pstep_all = 0;
+    ui.prog_went = 1;
+    prog_touch();
+    eng.prog.root[ui.pstep] = (int8_t)drone_snap(&eng, (int32_t)k - 7);
+    p = put_name(t, eng.prog.root[ui.pstep] * 100);
+    *p++ = ' ';
+    put(p, drone_chord_name_at(&eng, eng.prog.root[ui.pstep], eng.prog.chord[ui.pstep]));
+    if (ann_on())
+        ann_say(t, 0, ANN_NOW);
+}
+
 static uint32_t solo_here(void)                  /* the solo of the oscillator OSC ZOOM is on; 0 none */
 {
     return ui.page == PG_ZOOM && !ui.osc_all ? 1u + ui.cl * DRONE_OSCS + ui.osc : 0u;
@@ -1129,9 +1225,16 @@ static void key_change(uint32_t k, int down, uint32_t now)
         ui.redraw = 1;
         return;
     }
+    if (down && ui.page == PG_PROG && !ui.saving) {
+        ui.pick_keys |= 1u << k;
+        prog_key(k);
+        return;
+    }
     if (down && ui.page == PG_CHORD && !ui.saving) {
         ui.pick_keys |= 1u << k;
         chord_key(k);
+        if (eng.prog.steps)
+            app_say("PROG IS PLAYING", "ITS CHORDS WIN");
         return;
     }
     if (down && scale_page() && !ui.saving) {    /* a note of the scale on or off; what was a named one becomes your own */
@@ -1310,6 +1413,18 @@ static void select_turn(int32_t n)
     int32_t at;
     if (ui.saving)
         return;
+    if (ui.page == PG_PROG) {                    /* the chords, and one past the end: a new one */
+        char s[4];
+        ui.pstep_all = ui.prog_went = 0;
+        ui.pstep = (uint8_t)clamp(ui.pstep + n, 0, eng.prog.steps < 8u ? eng.prog.steps : 7);
+        if (ui.pstep < eng.prog.steps)
+            eng.prog_hold = (uint8_t)(ui.pstep + 1u), ui.prog_ms = plat_ms();     /* (heard as you pass) */
+        ui.turned = ui.redraw = 1;
+        put_n(s, ui.pstep + 1);
+        if (ann_on())
+            ann_say("CHORD ", s, ANN_NOW);
+        return;
+    }
     if (ui.page == PG_RUN) {                     /* the steps */
         char s[4];
         ui.step_all = 0;
@@ -1342,6 +1457,13 @@ static void select_all(void)                     /* SEL: all of them, or back to
 {
     if (ui.saving || ui.page == PG_SOLO || scale_page())
         return;
+    if (ui.page == PG_PROG) {
+        ui.pstep_all ^= 1u;
+        ui.turned = ui.redraw = 1;
+        if (ann_on())
+            ann_say(ui.pstep_all ? "ALL CHORDS" : "ONE CHORD", 0, ANN_NOW);
+        return;
+    }
     if (ui.page == PG_RUN) {
         ui.step_all ^= 1u;
         ui.turned = ui.redraw = 1;
@@ -1361,7 +1483,9 @@ static void select_all(void)                     /* SEL: all of them, or back to
 /* a page's button: there; there already, its second page and back */
 static void page_button(uint32_t p)
 {
-    if (p == PG_PERFORM && !ui.saving && ui.page == PG_PERFORM && !ui.second)
+    if (p == PG_CHORD && !ui.saving && ui.page == PG_CHORD && ui.second)
+        page_to(PG_PROG);                        /* (its third) */
+    else if (p == PG_PERFORM && !ui.saving && ui.page == PG_PERFORM && !ui.second)
         page_to(PG_SOLO);                        /* (its second, and its third is the knobs' other row) */
     else if (p == PG_PERFORM && !ui.saving && ui.page == PG_SOLO) {
         page_to(PG_PERFORM);
@@ -1495,14 +1619,14 @@ void app_input_only(void) { input(); }
 
 static void lights(void)
 {
-    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_SEQ, B_ENV, B_LFO, B_PLAY, B_ENV};
+    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_SEQ, B_ENV, B_LFO, B_PLAY, B_ENV, B_SEQ};
     uint32_t i, k = 0, dk = 0, b = 1u << PB[ui.page];
     const uint32_t blink = plat_ms() >> 8 & 1u, db = 1u << B_HOME | 1u << B_EDIT | 1u << B_PLAY | 1u << B_FX | 1u << B_LFO
                    | 1u << B_GLO | 1u << B_SAVE | 1u << B_SEQ | 1u << B_ARP | 1u << B_SEL
                    | 1u << B_ENV | (hist_at ? 1u << B_REC : 0u);
     if (ui.saving && blink)
         b |= 1u << B_SAVE;
-    if (ui.page == PG_RUN ? ui.step_all : ui.page == PG_ZOOM ? ui.osc_all : ui.all)
+    if (ui.page == PG_PROG ? ui.pstep_all : ui.page == PG_RUN ? ui.step_all : ui.page == PG_ZOOM ? ui.osc_all : ui.all)
         b |= 1u << B_SEL;
     if (latching() || ((ui.punch_on || ui.solo_lock) && blink))     /* lit: what you press stays; blinking: something does */
         b |= 1u << B_ARP;
@@ -1514,9 +1638,10 @@ static void lights(void)
         plat_lights(b & ~(1u << B_SEL), k, db & ~(1u << B_SEL), dk & ~k, 2);
         return;
     }
-    if (ui.page == PG_CHORD && !ui.saving) {     /* a piano: the chord's notes glow, its root lit */
-        const int32_t root = chord_root();
-        const uint32_t m = drone_chord_mask_at(&eng, root, set.chord);
+    if ((ui.page == PG_CHORD || ui.page == PG_PROG) && !ui.saving) {     /* a piano: the chord's notes glow, its root lit */
+        const int pr = ui.page == PG_PROG;
+        const int32_t root = !pr ? chord_root() : ui.pstep < eng.prog.steps ? drone_snap(&eng, eng.prog.root[ui.pstep]) : -128;
+        const uint32_t m = drone_chord_mask_at(&eng, root, pr ? eng.prog.chord[ui.pstep] : set.chord);
         for (i = 0; root != -128 && i < NKEYS; i++) {
             const uint32_t above = (i + 120u - 7u - (uint32_t)root) % 12u;
             if (!above)
@@ -1562,6 +1687,8 @@ static void status_text(char *p)
 {
     uint32_t i, n = 0;
     *p = 0;
+    if (eng.prog.steps && ui.page != PG_PROG)
+        p = put(p, "PROG ");                     /* (its chords are over the drones' own notes) */
     if (ui.solo_lock)
         p = put(p, "SOLO ");
     for (i = 0; i < DRONE_PUNCHES; i++)
@@ -1585,7 +1712,7 @@ static void draw_title(void)
 {
     char t[40], *p;
     int32_t left = 0, w;
-    const int marked = !ui.saving && (ui.page == PG_ZOOM || ui.page == PG_CHORD || ui.page == PG_SOLO || scale_page());
+    const int marked = !ui.saving && (ui.page == PG_ZOOM || ui.page == PG_CHORD || ui.page == PG_SOLO || ui.page == PG_PROG || scale_page());
     cv_begin(240, 30, C_BLACK);
     if (ui.msg_until || ui.hot) {
         cv_text(6, 1, &FONT_T, ui.msg_until ? ui.msg[0] : "EFFECT", C_GRAY);
@@ -1597,6 +1724,11 @@ static void draw_title(void)
             put(t, "GAPS");
         } else if (scale_page()) {
             put(t, "SCALE");
+        } else if (ui.page == PG_PROG) {
+            if (ui.pstep_all)
+                put(p, " ALL");
+            else
+                put_n(put(p, " "), ui.pstep + 1);
         } else if (ui.page == PG_RUN) {
             put(p, ui.step_all ? " ALL" : "");
             if (!ui.step_all)
@@ -1620,9 +1752,9 @@ static void draw_title(void)
                 put_n(p, ui.osc + 1);
         }
         left = cv_text(6, 3, &FONT_M, t, (ui.page == PG_ZOOM || ui.page == PG_SOLO || (ui.page == PG_CLUSTER && !ui.all)) && !ui.saving ? HUE[ui.cl] : C_HI);
-        if (!ui.saving && (two_rows() || ui.page == PG_SWEEP || ui.page == PG_SOLO || ui.page == PG_RUN)) {      /* dots: which of its pages this is */
-            const int32_t dots = ui.page == PG_MOTION || ui.page == PG_SWEEP || ui.page == PG_PERFORM || ui.page == PG_SOLO || ui.page == PG_FADE || ui.page == PG_RUN ? 3 : 2;
-            const int32_t at = ui.page == PG_SWEEP || ui.page == PG_RUN || (ui.page == PG_PERFORM && ui.second) ? 2 : ui.page == PG_SOLO ? 1 : ui.second;
+        if (!ui.saving && (two_rows() || ui.page == PG_SWEEP || ui.page == PG_SOLO || ui.page == PG_RUN || ui.page == PG_PROG)) {      /* dots: which of its pages this is */
+            const int32_t dots = ui.page == PG_MOTION || ui.page == PG_SWEEP || ui.page == PG_PERFORM || ui.page == PG_SOLO || ui.page == PG_FADE || ui.page == PG_RUN || ui.page == PG_CHORD || ui.page == PG_PROG ? 3 : 2;
+            const int32_t at = ui.page == PG_SWEEP || ui.page == PG_RUN || ui.page == PG_PROG || (ui.page == PG_PERFORM && ui.second) ? 2 : ui.page == PG_SOLO ? 1 : ui.second;
             for (w = 0; w < dots; w++)
                 cv_rect(left + 5, (dots == 3 ? 3 : 7) + 8 * w, 5, 5, w == at ? C_WHITE : C_DIM);
             left += 12;
@@ -1671,10 +1803,10 @@ static int32_t sung_ct(uint32_t n, uint32_t i)
     if (eng.lead == n + 1u)                      /* (SOLO: the key's note) */
         st += (int32_t)(eng.ctl.lead_at * 12.0f + 120.5f) - 120;
     if (eng.lead != n + 1u && eng.moves.lane[LANE_PITCH][eng.ctl.run]) {     /* (the runner's step) */
-        const int32_t at = (osc_ct(&eng.edit[n], i) + 12050) / 100 - 120;
+        const int32_t at = (drone_prog_ct(&eng, n, i, osc_ct(&eng.edit[n], i)) + 12050) / 100 - 120;
         st += drone_walk(&eng, at, eng.moves.lane[LANE_PITCH][eng.ctl.run]) - at;
     }
-    return osc_ct(&eng.edit[n], i) + st * 100;
+    return drone_prog_ct(&eng, n, i, osc_ct(&eng.edit[n], i)) + st * 100;
 }
 /* and its key, 0 = C0. One that's about halfway to the next key belongs to the note it thickens, where the drone has it */
 static int32_t sung(uint32_t n, uint32_t i)
@@ -2152,6 +2284,39 @@ static void draw_run(void)
     cv_blit(0, 30);
 }
 
+/* PROG: the chords, four over four, by what the scale makes of them. The one playing is lit, with how far it has got under it */
+static void draw_prog(void)
+{
+    uint32_t i;
+    const prog_t *p = &eng.prog;
+    const uint32_t e = DRONE_PROG_AT(p->every);
+    char t[8];
+    cv_begin(240, 120, C_BLACK);
+    for (i = 0; i < 8u; i++) {
+        const int32_t x = 1 + (int32_t)(i & 3u) * 60, y = i > 3u ? 61 : 0;
+        const int in = i < p->steps, now = in && i == eng.ctl.prog_at, me = i == ui.pstep || (ui.pstep_all && in);
+        const int32_t root = drone_snap(&eng, p->root[i]);
+        cv_rect(x, y, 57, 57, now ? C_AMB : in ? C_LINE : RGB(14, 14, 17));
+        put_n(t, (int32_t)i + 1);
+        cv_text(x + 4, y + 2, &FONT_T, t, now ? C_BLACK : in ? C_GRAY : C_DIM);
+        if (in) {
+            const char *name = drone_chord_name_at(&eng, root, p->chord[i]);
+            put_name(t, root * 100);
+            t[t[1] == '#' ? 2 : 1] = 0;
+            cv_text(x + 16, y + 10, &FONT_M, t, now ? C_BLACK : C_WHITE);
+            cv_text(x + 4, y + 38, &FONT_T, name, now ? C_BLACK : C_HI);
+            if (now && !eng.prog_hold)
+                cv_rect(x, y + 52, 1 + (int32_t)(((float)(eng.ctl.step & ((1u << e) - 1u)) + eng.ctl.beat) * 56.0f / (float)(1u << e)), 3, C_BLACK);
+        } else if (i == p->steps)
+            cv_text(x + 16, y + 21, &FONT_T, i ? "+ KEY" : "PLAY", me ? C_WHITE : C_GRAY);
+        if (me)
+            cv_rect(x, y + 55, 57, 2, C_WHITE);
+    }
+    if (!p->steps)
+        cv_text(66, 21, &FONT_T, "KEYS: EACH ONE IS A CHORD", C_WHITE);
+    cv_blit(0, 30);
+}
+
 /* SCALE: an octave of keys, filled where the note is in; the key note is white. The FM-1's own keys turn them on and off */
 static void draw_scale(void)
 {
@@ -2346,6 +2511,8 @@ void app_frame(void)
         ui.msg_until = 0, ui.redraw = 1;
     if (ui.knob_hot && now - ui.held_at > 900u)
         ui.knob_hot = 0, ui.redraw = 1;
+    if (eng.prog_hold && !(ui.keys & ui.pick_keys) && now - ui.prog_ms > 1500u)
+        eng.prog_hold = 0;                       /* (nothing has been touched for a while: on it goes) */
     if (ui.write_at && now - ui.write_at > 60u)
         scenes_write();
     if (!quiet())
@@ -2372,6 +2539,8 @@ void app_frame(void)
                 draw_gaps();
             else
                 draw_fades();
+        } else if (ui.page == PG_PROG) {
+            draw_prog();
         } else if (ui.page == PG_RUN) {
             draw_run();
         } else if (scale_page()) {
@@ -2407,6 +2576,7 @@ void app_backup_restored(void)
     settings_apply();
     f = plat_lock();
     drone_scene_recall(&eng, &scenes[set.scene], secs(set.morph_i));
+    eng.prog = progs[set.scene];
     plat_unlock(f);
     ui.scene = set.scene;
     app_say("RESTORED", "8 SCENES");
@@ -2461,6 +2631,11 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "step")) *got = ui.step + 1;
     else if (!strcmp(what, "stepall")) *got = ui.step_all;
     else if (!strncmp(what, "lane", 4)) *got = eng.moves.lane[(what[4] - '0') & 3][(what[5] - '1') & 7];
+    else if (!strcmp(what, "chords")) *got = eng.prog.steps;
+    else if (!strcmp(what, "pstep")) *got = ui.pstep + 1;
+    else if (!strcmp(what, "progat")) *got = (int)eng.ctl.prog_at + 1;
+    else if (!strncmp(what, "proot", 5)) *got = eng.prog.root[(what[5] - '1') & 7];
+    else if (!strncmp(what, "pchord", 6)) *got = eng.prog.chord[(what[6] - '1') & 7];
     else if (!strcmp(what, "gap")) *got = eng.moves.gap;
     else if (!strcmp(what, "pattern")) *got = eng.moves.kind;
     else if (!strcmp(what, "down")) *got = (int)eng.ctl.down;
