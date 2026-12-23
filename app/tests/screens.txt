@@ -251,3 +251,38 @@ key 5 up
 wait 400
 wait 3500
 shot screen-prog.png
+key 0 down 100 0
+wait 60
+key 0 up
+wait 200
+tap HOME
+wait 100
+tap ENV
+wait 100
+tap ENV
+wait 100
+tap ENV
+wait 100
+tap ENV
+wait 100
+turn SELECT 9
+wait 200
+turn K1 127 10
+wait 1500
+turn SELECT -8
+wait 200
+key 19 down 100 0
+wait 60
+key 19 up
+wait 200
+turn SELECT 2
+wait 200
+key 14 down 100 0
+wait 60
+key 14 up
+wait 200
+key 24 down 100 0
+wait 60
+key 24 up
+wait 1500
+shot screen-strike.png

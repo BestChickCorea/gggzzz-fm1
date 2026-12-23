@@ -68,7 +68,7 @@ function find(k) {
   const near = gz.controls.filter(q => w.some(x => x.length > 2 && (q.key + ' ' + q.label.toLowerCase()).includes(x))).map(q => q.key).slice(0, 8);
   throw new Error(`There is no "${k}".${near.length ? ' Did you mean ' + near.join(', ') + '?' : ' list_parameters has them all.'}`);
 }
-const range = c => c.choices ? c.choices.join(', ') : c.format === 16 ? 'notes, as "C D E G"' : `${text(c, c.lo)} to ${text(c, c.hi)}`;
+const range = c => c.choices ? c.choices.join(', ') : c.format === 16 ? 'notes, as "C D E G"' : c.format === 17 ? 'steps, as "X--X--X-", "1 4 7", none or all' : `${text(c, c.lo)} to ${text(c, c.hi)}`;
 function shown(c, a, b) {
   const v = gz.get(c, a, b);
   return c.format === 16 ? NOTES.filter((_, i) => v >> i & 1).join(' ') : text(c, v);
@@ -147,6 +147,15 @@ const TOOLS = [
       await change(sets);
       const now = [...Array(8).keys()].filter(d => gz.get(c, d)).map(d => d + 1);
       return now.length ? `Sounding: ${now.join(', ')}.` : 'All off, fading out.';
+    } },
+  { name: 'strike_drones', title: 'Hit drones once',
+    description: 'Strikes one or more drones now, like a bell: up at once, then down over strike.decay. For drones with strike.amount over 0. To have the clock do it, set strike.steps (see reference strikes).', props: { drone: which(8, 'which drones') }, need: ['drone'],
+    async run({ drone }) {
+      const c = gz.byKey.get('strike.amount'); if (!c) throw new Error('Strikes need GGGZZZ 0.20 or later on the FM-1.');
+      const all = places(c, { drone }).map(([a]) => a), dull = all.filter(a => !gz.get(c, a)).map(a => a + 1), hit = all.filter(a => gz.get(c, a));
+      if (!hit.length) throw new Error(`Drone ${dull.join(', ')}: strike.amount is 0%, so a strike does nothing. Set it first (100% is all strike).`);
+      await gz.strike(hit);
+      return `Struck ${hit.map(a => `drone ${a + 1} (${gz.text('drone.root', a)}, ${gz.text('strike.decay', a)})`).join(', ')}.${dull.length ? ` Not ${dull.join(', ')}: strike.amount is 0% there.` : ''}`;
     } },
   { name: 'play_chord', title: 'Put a chord in the drones',
     description: 'Glides the drones to a chord: all eight, or one, which it starts; with none sounding it starts the first five. "chord" as Cm7, F# minor or D sus2.',

@@ -23,6 +23,8 @@ static const struct { uint8_t id, scope, arg; const char *key; } REMOTE[] = {
     {P_RATE, SC_DRONE, 0, "motion.rate"}, {P_SHAPE, SC_DRONE, 0, "motion.shape"}, {P_M_MORPH, SC_DRONE, 0, "motion.to_morph"},
     {P_M_PAN, SC_DRONE, 0, "motion.to_pan"}, {P_M_LEVEL, SC_DRONE, 0, "motion.to_level"}, {P_M_PITCH, SC_DRONE, 0, "motion.to_pitch"},
     {P_IN, SC_DRONE, 0, "fade.in"}, {P_OUT, SC_DRONE, 0, "fade.out"},
+    {P_STRIKE, SC_DRONE, 0, "strike.amount"}, {P_RING_OUT, SC_DRONE, 0, "strike.decay"}, {P_HITS, SC_DRONE, 0, "strike.steps"},
+    {P_LOOP, SC_DRONE, 0, "strike.loop"}, {P_HIT_EVERY, SC_DRONE, 0, "strike.each_lasts"},
     {P_OFFSET, SC_OSC, 0, "osc.offset"}, {P_O_FINE, SC_OSC, 0, "osc.fine"}, {P_O_VOL, SC_OSC, 0, "osc.volume"}, {P_O_PAN, SC_OSC, 0, "osc.pan"},
     {P_O_WAVE, SC_OSC, 0, "osc.wave"},
     {P_CUTOFF, SC_ONE, 0, "filter.cutoff"}, {P_RESO, SC_ONE, 0, "filter.resonance"}, {P_VOWEL, SC_ONE, 0, "filter.vowel"}, {P_FOLD, SC_ONE, 0, "sound.buzz_fold"},
@@ -46,13 +48,15 @@ static const struct { uint8_t id, scope, arg; const char *key; } REMOTE[] = {
 #define NREMOTE (sizeof REMOTE / sizeof REMOTE[0])
 static const uint8_t SCOPE_A[5] = {1, 8, 8, 1, 1}, SCOPE_B[5] = {1, 1, 6, 8, 8};
 /* how a value reads, by a number that stays whatever R_* becomes; 14: a choice, its names given */
-enum { F_PCT, F_NOTE, F_ST, F_CT, F_PAN, F_HZ, F_GRAIN, F_ECHO, F_DECAY, F_SPEED, F_SPCT, F_DEG, F_DRIFT, F_MOTION, F_LIST, F_SEMI, F_NOTES };
+enum { F_PCT, F_NOTE, F_ST, F_CT, F_PAN, F_HZ, F_GRAIN, F_ECHO, F_DECAY, F_SPEED, F_SPCT, F_DEG, F_DRIFT, F_MOTION, F_LIST, F_SEMI, F_NOTES, F_HITS, F_RING };
 static uint32_t remote_format(uint32_t id)
 {
     static const uint8_t F[] = {[R_PCT] = F_PCT, [R_NOTE] = F_NOTE, [R_ST] = F_ST, [R_CT] = F_CT, [R_PAN] = F_PAN, [R_HZ] = F_HZ, [R_GRAIN] = F_GRAIN, [R_ECHO] = F_ECHO,
-        [R_DECAY] = F_DECAY, [R_SPEED] = F_SPEED, [R_SPCT] = F_SPCT, [R_DEG] = F_DEG, [R_DRIFT] = F_DRIFT, [R_MOTION] = F_MOTION};
+        [R_DECAY] = F_DECAY, [R_SPEED] = F_SPEED, [R_SPCT] = F_SPCT, [R_DEG] = F_DEG, [R_DRIFT] = F_DRIFT, [R_MOTION] = F_MOTION, [R_RING] = F_RING};
     if (id == P_SC_NOTES)
         return F_NOTES;
+    if (id == P_HITS)
+        return F_HITS;
     return PARAM[id].reads == R_SEMI ? F_SEMI : PARAM[id].reads >= R_LIST ? F_LIST : F[PARAM[id].reads];
 }
 
@@ -104,6 +108,8 @@ static void remote_set(uint32_t r, uint32_t a, uint32_t b, int32_t v)
             eng.moves.chords &= (uint8_t)~(1u << a);
     }
     ui.lane = REMOTE[r].arg;
+    if (id == P_ON && v && !eng.edit[a].on)
+        hit(a);                                          /* (as a tap does) */
     param_set(id, REMOTE[r].scope == SC_DRONE ? a : b, v);
     ui.cl = was;
     ui.lane = lane;
@@ -146,9 +152,11 @@ static void remote_state(void)
     gz_2(ui.punch_on);
     for (i = 0; i < DRONE_CLUSTERS; i++)
         gz_1((uint32_t)clamp((int32_t)((drone_level(&eng, i) + eng.ctl.swell[i] * 0.6f) * 127.0f), 0, 127));
+    for (i = 0; i < DRONE_CLUSTERS; i++)
+        gz_1(eng.ctl.hit_at[i]);
 }
 
-enum { ACT_SCENE = 1, ACT_SAVE, ACT_UNDO, ACT_REDO, ACT_PANIC, ACT_PUNCH, ACT_MUTATE, ACT_CHORD, ACT_SNAP, ACT_COPY, ACT_RESET, ACT_SOLO };
+enum { ACT_SCENE = 1, ACT_SAVE, ACT_UNDO, ACT_REDO, ACT_PANIC, ACT_PUNCH, ACT_MUTATE, ACT_CHORD, ACT_SNAP, ACT_COPY, ACT_RESET, ACT_SOLO, ACT_STRIKE };
 /* what isn't a value. 0: done; 1: not now (saving, or a backup under way); 2: not understood */
 static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
 {
@@ -236,7 +244,14 @@ static uint32_t remote_act(uint32_t act, const uint8_t *p, uint32_t n)
         if (eng.lead_on) {
             eng.lead_ct = (int16_t)(drone_snap(&eng, (int32_t)p[1] - 64) * 100);
             eng.lead_press = p[2];
+            hit(p[0] - 1u);
         }
+        return 0;
+    case ACT_STRIKE:                                         /* a bit for each drone, two bytes: once, on or not */
+        if (n < 2u) return 2;
+        for (i = 0; i < DRONE_CLUSTERS; i++)
+            if (in2(p) >> i & 1u)
+                hit(i);
         return 0;
     default: return 2;
     }

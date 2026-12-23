@@ -159,6 +159,15 @@ static void storage_load(void)
         if (n != (int)sizeof scenes || !drone_scene_valid(&scenes[i]))
             drone_scene_factory(i, &scenes[i]);
     n = plat_store_load(OBJ_PROGS, progs, sizeof progs);
+    if (n == (int)(DRONE_SCENES * DRONE_PROG_V1_SIZE)) {     /* to 0.19, without the strikes: spread out in place, the last first */
+        uint8_t one[DRONE_PROG_V1_SIZE];
+        for (i = DRONE_SCENES; i-- > 0u;) {
+            memcpy(one, (const uint8_t *)progs + i * DRONE_PROG_V1_SIZE, sizeof one);
+            memset(&progs[i], 0, sizeof progs[i]);
+            memcpy(&progs[i], one, sizeof one);
+        }
+        n = (int)sizeof progs;
+    }
     for (i = 0; i < DRONE_SCENES; i++)
         if (n != (int)sizeof progs || !drone_prog_valid(&progs[i]))
             memset(&progs[i], 0, sizeof progs[i]);
@@ -180,8 +189,8 @@ void app_init(void)
 }
 
 /* --------------------------------------------------------------------- UI --- */
-enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG_FADE, PG_SWEEP, PG_SOLO, PG_RUN, PG_PROG, NPAGES };
-static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES", "SWEEP", "SOLO", "RUNNER", "PROG"};
+enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG_FADE, PG_SWEEP, PG_SOLO, PG_RUN, PG_PROG, PG_STRIKE, NPAGES };
+static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES", "SWEEP", "SOLO", "RUNNER", "PROG", "STRIKE"};
 static struct {
     uint32_t keys, btn, down_at[NKEYS];
     uint32_t msg_until, set_at, held_at, loud_at, panic_at, write_at, saves;
@@ -380,7 +389,7 @@ static int quiet(void)
 {
     uint32_t i;
     for (i = 0; i < DRONE_CLUSTERS; i++)
-        if (eng.edit[i].on || eng.ctl.gate[i] > 0.0f || eng.ctl.swell[i] > 0.01f)
+        if (eng.edit[i].on || eng.ctl.gate[i] > 0.0f || eng.ctl.env[i] > 0.0f || eng.ctl.swell[i] > 0.01f)
             return 0;
     for (i = 0; i < DRONE_SCOPE; i++)
         if (eng.scope[i] > 1 || eng.scope[i] < -1)
@@ -428,6 +437,9 @@ static void chord_into(uint32_t n, int32_t root, int key)
         c->root_ct = (int16_t)ct;
 }
 
+/* the drone is struck, as far as it's a struck one */
+static void hit(uint32_t n) { DRONE_STORE(&eng.hit[n & 7u], (uint8_t)(eng.hit[n & 7u] + 1u)); }
+
 static void chord_play(int32_t root, int key)
 {
     uint32_t i, f, any = 0;
@@ -450,6 +462,9 @@ static void chord_play(int32_t root, int key)
         for (i = 0; !any && i < 5u; i++)
             eng.edit[i].on = 1;
     }
+    for (i = 0; i < DRONE_CLUSTERS; i++)
+        if (eng.edit[i].on && (!one_drone() || i == ui.cl))
+            hit(i);
     eng.blend = 0;
     drone_glide(&eng, set.glide ? secs(set.glide - 1u) : 0.5f);
     plat_unlock(f);
@@ -504,7 +519,7 @@ static void name_turn(uint32_t k, int32_t n)
 enum {
     P_NONE,
     P_ROOT, P_SPREAD, P_MORPH, P_XFM, P_FINE, P_WIDTH, P_VOL, P_RING, P_TABLE, P_WAVE_A, P_WAVE_B,
-    P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_ON, P_LAST_DRONE = P_ON,
+    P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_M_PITCH, P_SHAPE, P_COPY, P_IN, P_OUT, P_STRIKE, P_RING_OUT, P_LOOP, P_HIT_EVERY, P_HITS, P_ON, P_LAST_DRONE = P_ON,
     P_OFFSET, P_O_FINE, P_O_VOL, P_O_PAN, P_O_WAVE, P_RESET, P_LAST_OSC = P_RESET,
     P_CUTOFF, P_RESO, P_FOLD, P_VOWEL, P_SPACE, P_TENSION, P_DRIFT, P_MOTION, P_CHORUS, P_GRAIN, P_ECHO,
     P_REVERB, P_DECAY, P_SHIMMER, P_SHIM_KIND, P_TONE, 
@@ -517,8 +532,8 @@ enum {
     NPARAMS
 };
 /* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
-enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DECAY, R_SPEED, R_SPCT, R_DEG, R_DRIFT, R_MOTION, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
-       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_COUNT, R_SEMI, R_ONOFF, R_OCT };
+enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DECAY, R_SPEED, R_SPCT, R_DEG, R_DRIFT, R_MOTION, R_RING, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
+       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_COUNT, R_SEMI, R_ONOFF, R_OCT, R_HITS };
 typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
 static const param_t PARAM[NPARAMS] = {
     [P_NONE] = {"", 0, 0, R_LIST, 0},
@@ -532,6 +547,8 @@ static const param_t PARAM[NPARAMS] = {
     [P_M_LEVEL] = {"TO LEVEL", 0, 127, R_PCT, 1}, [P_M_PITCH] = {"TO PITCH", 0, 127, R_PCT, 1},
     [P_SHAPE] = {"SHAPE", 0, DRONE_SHAPES - 1, R_SHAPE, 1}, [P_COPY] = {"COPY FROM", 0, DRONE_CLUSTERS - 1, R_FROM, 1},
     [P_IN] = {"FADE IN", 0, DRONE_FADES - 1, R_FADE_IN, 1}, [P_OUT] = {"FADE OUT", 0, DRONE_FADES - 1, R_FADE_OUT, 1},
+    [P_STRIKE] = {"STRIKE", 0, 127, R_PCT, 1}, [P_RING_OUT] = {"DECAY", 1, 127, R_RING, 1}, [P_LOOP] = {"STEPS", 1, 8, R_NUM, 1},
+    [P_HIT_EVERY] = {"EACH LASTS", 0, 5, R_EVERY, 1}, [P_HITS] = {"HITS", 0, 255, R_HITS, 1},
     [P_ON] = {"ON", 0, 1, R_ONOFF, 1}, [P_OCTAVE] = {"OCTAVE", -2, 2, R_OCT, 1}, [P_SC_NOTES] = {"NOTES", 1, 4095, R_LIST, 1},
     [P_OFFSET] = {"OFFSET", -24, 24, R_ST, 1}, [P_O_FINE] = {"FINE", -50, 50, R_CT, 1}, [P_O_VOL] = {"VOLUME", 0, 127, R_PCT, 1},
     [P_O_PAN] = {"PAN", -64, 63, R_PAN, 1}, [P_O_WAVE] = {"WAVE", -1, DRONE_WAVES - 1, R_WAVE, 1}, [P_RESET] = {"RESET", 0, 1, R_RESET, 1},
@@ -575,6 +592,7 @@ static const uint8_t LAYOUT[NPAGES][2][6] = {
     [PG_SOLO] = {{P_VOL, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_TABLE, P_WAVE_A}, {P_NONE}},         /* PERFORM's second */
     [PG_RUN] = {{P_STEP, P_SMOOTH, P_STEPS, P_EVERY, P_LANE, P_SPEED}, {P_NONE}},                       /* FADES' third */
     [PG_PROG] = {{P_PR_CHORD, P_PR_ROOT, P_PR_STEPS, P_PR_EVERY, P_PR_GLIDE, P_PR_VOICING}, {P_NONE}},   /* CHORD's third */
+    [PG_STRIKE] = {{P_STRIKE, P_RING_OUT, P_LOOP, P_HIT_EVERY, P_VOL, P_SPEED}, {P_NONE}},             /* FADES' fourth */
 };
 static int two_rows(void)
 {
@@ -605,6 +623,8 @@ static uint32_t param_next(uint32_t k)           /* what the page's button would
     if (ui.page == PG_PERFORM && !ui.second)
         return LAYOUT[PG_SOLO][0][k];
     if (ui.page == PG_RUN)
+        return LAYOUT[PG_STRIKE][0][k];
+    if (ui.page == PG_STRIKE)
         return LAYOUT[PG_FADE][0][k];
     if (ui.page == PG_PROG)
         return LAYOUT[PG_CHORD][0][k];
@@ -643,6 +663,11 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_COPY: return ui.copy_from;
     case P_IN: return (int32_t)drone_fade_at(m->fade_in, 0);
     case P_OUT: return (int32_t)drone_fade_at(m->fade_out, 1);
+    case P_STRIKE: return eng.prog.strike.depth[n & 7u];
+    case P_RING_OUT: return (int32_t)DRONE_RING_AT(eng.prog.strike.decay[n & 7u]);
+    case P_LOOP: return (int32_t)DRONE_LOOP_AT(eng.prog.strike.loop[n & 7u]);
+    case P_HIT_EVERY: return eng.prog.strike.loop[n & 7u] >> 4;
+    case P_HITS: return eng.prog.strike.steps[n & 7u];
     case P_OFFSET: return q->offset_st;
     case P_O_FINE: return q->fine_ct;
     case P_O_VOL: return q->vol;
@@ -714,6 +739,7 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     cluster_t *c = &eng.edit[id > P_LAST_DRONE ? ui.cl : n];
     motion_t *m = &eng.motion[id > P_LAST_DRONE ? 0u : n];
     osc_param_t *q = &c->osc[id > P_LAST_DRONE && id <= P_LAST_OSC ? n : 0u];
+    strikes_t *const s = &eng.prog.strike;
     const uint8_t u = (uint8_t)v;
     switch (id) {
     case P_ROOT: case P_FINE: c->root_ct = (int16_t)v; break;
@@ -742,6 +768,15 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     }
     case P_IN: m->fade_in = (uint8_t)(u + 1u); break;
     case P_OUT: m->fade_out = (uint8_t)(u + 1u); break;
+    case P_STRIKE:                                          /* (none set yet: one after the other, so ALL at once is a music box) */
+        if (v && !s->depth[n] && !s->steps[n])
+            s->steps[n] = (uint8_t)(1u << n);
+        s->depth[n] = u;
+        break;
+    case P_RING_OUT: s->decay[n] = u; break;
+    case P_LOOP: s->loop[n] = (uint8_t)((s->loop[n] & 0xF0u) | u); break;
+    case P_HIT_EVERY: s->loop[n] = (uint8_t)((s->loop[n] & 15u) | u << 4); break;
+    case P_HITS: s->steps[n] = u; break;
     case P_OFFSET: q->offset_st = (int8_t)v; break;
     case P_O_FINE: q->fine_ct = (int8_t)v; break;
     case P_O_VOL: q->vol = u; break;
@@ -864,6 +899,17 @@ static void param_text(uint32_t id, int32_t x, char *v)
     case R_SPCT: put(put_sgn(v, (x * 100 + (x < 0 ? -32 : 32)) / 64), "%"); break;
     case R_DEG: put_sgn(v, x); break;
     case R_NUM: put_n(v, x); break;
+    case R_RING: {                                          /* 0.05 S, 0.31 S, 1.5 S, 12.0 S */
+        const int32_t h = (int32_t)(drone_ring_s((uint32_t)x) * 100.0f + 0.5f);
+        char *p = put_n(v, h / 100);
+        *p++ = '.';
+        *p++ = (char)('0' + h / 10 % 10);
+        if (h < 100)
+            *p++ = (char)('0' + h % 10);
+        put(p, " S");
+        break;
+    }
+    case R_HITS: { uint32_t i; for (i = 0; i < 8u; i++) v[i] = x >> i & 1 ? 'X' : '-'; v[8] = 0; break; }
     case R_ONOFF: put(v, x ? "ON" : "OFF"); break;
     case R_OCT: put_sgn(v, x); break;
     case R_COUNT: if (x) put_n(v, x); else put(v, "OFF"); break;
@@ -1111,6 +1157,30 @@ static void scene_go(uint32_t i, int half)       /* glide to it, or halfway from
     app_say(ui.blended ? "HALFWAY TO" : "MORPHING TO", t);
 }
 
+/* STRIKE: an upper white key is a step of the selected drone, or of all. The first one makes a drone a struck one */
+static void step_key(uint32_t i)
+{
+    strikes_t *const s = &eng.prog.strike;
+    const int on = !(s->steps[ui.cl] >> i & 1u);
+    char t[8];
+    uint32_t n;
+    undo_mark();
+    for (n = 0; n < DRONE_CLUSTERS; n++) {
+        if (!ui.all && n != ui.cl)
+            continue;
+        s->steps[n] = (uint8_t)(on ? s->steps[n] | 1u << i : s->steps[n] & ~(1u << i));
+        if (on && !s->depth[n]) {
+            s->depth[n] = 127;
+            eng.edit[n].on = 1;
+        }
+    }
+    ui.dirty = 1;
+    ui.redraw = 1;
+    put_n(t, (int32_t)i + 1);
+    if (ann_on())
+        ann_say(on ? "HIT ON STEP " : "NO HIT ON STEP ", t, ANN_NOW);
+}
+
 static void scene_key(uint32_t i)                /* an upper white key went down */
 {
     uint32_t j;
@@ -1280,6 +1350,7 @@ static void key_change(uint32_t k, int down, uint32_t now)
         ui.redraw = 1;
         if (ui.btn >> B_ARP & 1u)
             ui.latch_used = 1;                   /* (held with ARP: the note stays when that's let go, until the next) */
+        hit(ui.cl);
         put_name(t, drone_snap(&eng, (int32_t)k - 7 + set.so_octave * 12) * 100);
         if (ann_on())
             ann_say(t, 0, ANN_NOW);
@@ -1301,6 +1372,7 @@ static void key_change(uint32_t k, int down, uint32_t now)
     for (i = 0; i < 8u; i++) {
         if (WHITE[i] == k) {                     /* a touchplate: a tap latches, a hold swells */
             if (down) {
+                hit(i);
                 if (ui.cl != i) {
                     ui.cl = (uint8_t)i;
                     ui.redraw = 1;
@@ -1318,7 +1390,10 @@ static void key_change(uint32_t k, int down, uint32_t now)
             return;
         }
         if (WHITE[8u + i] == k) {
-            if (down)
+            if (down && ui.page == PG_STRIKE && !ui.saving) {
+                ui.pick_keys |= 1u << k;
+                step_key(i);
+            } else if (down)
                 scene_key(i);
             else if (ui.save_key == i + 1u) {    /* let go too soon: nothing is written */
                 char t[20];
@@ -1509,6 +1584,8 @@ static void page_button(uint32_t p)
         ui.second = 1;
     } else if (p == PG_FADE && !ui.saving && ui.page == PG_FADE && ui.second)
         page_to(PG_RUN);                         /* (its third) */
+    else if (p == PG_FADE && !ui.saving && ui.page == PG_RUN)
+        page_to(PG_STRIKE);                      /* (its fourth) */
     else if (p == PG_MOTION && !ui.saving && ui.page == PG_MOTION && ui.second)
         page_to(PG_SWEEP);                       /* (its third) */
     else if (ui.page != p || ui.saving)
@@ -1636,7 +1713,7 @@ void app_input_only(void) { input(); }
 
 static void lights(void)
 {
-    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_SEQ, B_ENV, B_LFO, B_PLAY, B_ENV, B_SEQ};
+    static const uint8_t PB[NPAGES] = {B_HOME, B_EDIT, B_PLAY, B_FX, B_LFO, B_GLO, B_SEQ, B_ENV, B_LFO, B_PLAY, B_ENV, B_SEQ, B_ENV};
     uint32_t i, k = 0, dk = 0, b = 1u << PB[ui.page];
     const uint32_t blink = plat_ms() >> 8 & 1u, db = 1u << B_HOME | 1u << B_EDIT | 1u << B_PLAY | 1u << B_FX | 1u << B_LFO
                    | 1u << B_GLO | 1u << B_SAVE | 1u << B_SEQ | 1u << B_ARP | 1u << B_SEL
@@ -1681,7 +1758,11 @@ static void lights(void)
     for (i = 0; i < 8u; i++) {
         const int on = eng.edit[i].on || eng.touch[i];
         *(on ? &k : &dk) |= 1u << WHITE[i];
-        *(i == ui.scene || i + 1u == ui.blended ? &k : &dk) |= 1u << WHITE[8u + i];
+        if (ui.page == PG_STRIKE && !ui.saving) {            /* the steps of the drone; the one that plays winks */
+            const uint32_t set_ = eng.prog.strike.steps[ui.cl] >> i & 1u, now = i == eng.ctl.hit_at[ui.cl] && eng.ctl.beat < 0.3f;
+            *(set_ != now ? &k : &dk) |= 1u << WHITE[8u + i];
+        } else
+            *(i == ui.scene || i + 1u == ui.blended ? &k : &dk) |= 1u << WHITE[8u + i];
     }
     for (i = 0; i < DRONE_PUNCHES; i++)
         if (eng.punch[i])
@@ -1752,7 +1833,7 @@ static void draw_title(void)
                 put_n(put(p, " "), ui.step + 1);
         } else if (ui.page == PG_CLUSTER && ui.all) {
             put(t, "ALL DRONES");
-        } else if (ui.page == PG_CLUSTER || ui.page == PG_MOTION || ui.page == PG_FADE) {
+        } else if (ui.page == PG_CLUSTER || ui.page == PG_MOTION || ui.page == PG_FADE || ui.page == PG_STRIKE) {
             *p++ = ' ';
             if (ui.all)
                 put(p, "ALL");
@@ -1769,11 +1850,11 @@ static void draw_title(void)
                 put_n(p, ui.osc + 1);
         }
         left = cv_text(6, 3, &FONT_M, t, (ui.page == PG_ZOOM || ui.page == PG_SOLO || (ui.page == PG_CLUSTER && !ui.all)) && !ui.saving ? HUE[ui.cl] : C_HI);
-        if (!ui.saving && (two_rows() || ui.page == PG_SWEEP || ui.page == PG_SOLO || ui.page == PG_RUN || ui.page == PG_PROG)) {      /* dots: which of its pages this is */
-            const int32_t dots = ui.page == PG_MOTION || ui.page == PG_SWEEP || ui.page == PG_PERFORM || ui.page == PG_SOLO || ui.page == PG_FADE || ui.page == PG_RUN || ui.page == PG_CHORD || ui.page == PG_PROG ? 3 : 2;
-            const int32_t at = ui.page == PG_SWEEP || ui.page == PG_RUN || ui.page == PG_PROG || (ui.page == PG_PERFORM && ui.second) ? 2 : ui.page == PG_SOLO ? 1 : ui.second;
+        if (!ui.saving && (two_rows() || ui.page == PG_SWEEP || ui.page == PG_SOLO || ui.page == PG_RUN || ui.page == PG_PROG || ui.page == PG_STRIKE)) {      /* dots: which of its pages this is */
+            const int32_t dots = ui.page == PG_FADE || ui.page == PG_RUN || ui.page == PG_STRIKE ? 4 : ui.page == PG_MOTION || ui.page == PG_SWEEP || ui.page == PG_PERFORM || ui.page == PG_SOLO || ui.page == PG_CHORD || ui.page == PG_PROG ? 3 : 2;
+            const int32_t at = ui.page == PG_STRIKE ? 3 : ui.page == PG_SWEEP || ui.page == PG_RUN || ui.page == PG_PROG || (ui.page == PG_PERFORM && ui.second) ? 2 : ui.page == PG_SOLO ? 1 : ui.second;
             for (w = 0; w < dots; w++)
-                cv_rect(left + 5, (dots == 3 ? 3 : 7) + 8 * w, 5, 5, w == at ? C_WHITE : C_DIM);
+                cv_rect(left + 5, (dots == 4 ? 1 : dots == 3 ? 3 : 7) + (dots == 4 ? 7 : 8) * w, 5, 5, w == at ? C_WHITE : C_DIM);
             left += 12;
         }
     }
@@ -1877,7 +1958,7 @@ static void draw_keyboard(void)
     }
     /* by name, low to high: the selected drone's notes; for all of them, which of the twelve there are */
     for (i = 0, x = 6; i < KB_KEYS; i++) {
-        const int32_t silent = one && eng.ctl.gate[ui.cl] + eng.ctl.swell[ui.cl] < 0.02f;
+        const int32_t silent = one && drone_struck(&eng, ui.cl) + eng.ctl.swell[ui.cl] < 0.02f;
         if (one ? !(who[i] >> ui.cl & 1u) : !who[i] || (seen >> i % 12u & 1u))
             continue;
         seen |= 1u << i % 12u;
@@ -1905,7 +1986,7 @@ static void draw_keyboard(void)
             for (n = 0; n < DRONE_CLUSTERS; n++)
                 many += m >> n & 1u;
             if (mine)
-                cv_rect(x, y, w, h, eng.ctl.gate[ui.cl] + eng.ctl.swell[ui.cl] < 0.02f ? shade(HUE[ui.cl], 7) : HUE[ui.cl]);
+                cv_rect(x, y, w, h, drone_struck(&eng, ui.cl) + eng.ctl.swell[ui.cl] < 0.02f ? shade(HUE[ui.cl], 7) : HUE[ui.cl]);
             else
                 for (n = 0; n < DRONE_CLUSTERS; n++)
                     if (m >> n & 1u) {           /* (bands: on a white key, below the black ones, where it's whole) */
@@ -2037,7 +2118,7 @@ static void draw_spectrum(void)
         for (i = 0; i < DRONE_OSCS; i++) {
             const int32_t ct = sung_ct(n, i);
             const float o = (float)(ct - 4800) * (1.0f / 1200.0f), hz = 261.6256f * fm_exp2f(fm_clampf(o, -7.0f, 5.0f));
-            if (!eng.edit[n].osc[i].vol || eng.ctl.gate[n] + eng.ctl.swell[n] < 0.02f)
+            if (!eng.edit[n].osc[i].vol || drone_struck(&eng, n) + eng.ctl.swell[n] < 0.02f)
                 continue;
             if (hz < lo)
                 lo = hz, lo_ct = ct - 4800;
@@ -2296,6 +2377,35 @@ static void draw_run(void)
             cv_rect(x, y, 26, 1, in ? k == ui.lane ? C_GRAY : C_LINE : C_BLACK);
             if (in && eng.moves.lane[k][i])
                 cv_rect(x, s < 0 ? y : y - s, 26, (s < 0 ? -s : s) + 1, now ? C_WHITE : LH[k]);
+        }
+    }
+    cv_blit(0, 30);
+}
+
+/* STRIKE: a row a drone, a box a step; its bar is what still rings. The step each is on is lit, each by its own loop */
+static void draw_strike(void)
+{
+    const strikes_t *s = &eng.prog.strike;
+    uint32_t n, i;
+    char t[4];
+    cv_begin(240, 120, C_BLACK);
+    for (n = 0; n < DRONE_CLUSTERS; n++) {
+        const int32_t y = (int32_t)n * 15, me = ui.all || n == ui.cl;
+        const uint32_t loop = DRONE_LOOP_AT(s->loop[n]);
+        const int live = eng.edit[n].on && s->depth[n];
+        if (me)
+            cv_rect(0, y, 240, 14, RGB(36, 36, 44));
+        put_n(t, (int32_t)n + 1);
+        cv_text(3, y + 1, &FONT_T, t, me ? C_WHITE : live ? C_GRAY : C_DIM);
+        cv_rect(16, y + 5, 26, 4, C_LINE);
+        cv_rect(16, y + 5, (int32_t)(eng.ctl.env[n] * eng.ctl.dep[n] * 26.0f + 0.5f), 4, HUE[n]);
+        for (i = 0; i < 8u; i++) {
+            const int32_t x = 48 + (int32_t)i * 24;
+            const int in = i < loop, now = in && live && i == eng.ctl.hit_at[n];
+            if (s->steps[n] >> i & 1u)
+                cv_rect(x, y + 2, 21, 10, !in ? C_LINE : now ? C_WHITE : shade(HUE[n], live ? 16u : 7u));
+            else if (in)
+                cv_rect(x, y + (now ? 5 : 6), 21, now ? 4 : 2, now ? C_GRAY : C_DIM);
         }
     }
     cv_blit(0, 30);
@@ -2564,6 +2674,8 @@ void app_frame(void)
             draw_prog();
         } else if (ui.page == PG_RUN) {
             draw_run();
+        } else if (ui.page == PG_STRIKE) {
+            draw_strike();
         } else if (scale_page()) {
             draw_scale();
         } else if (ui.page == PG_SOLO) {
@@ -2589,6 +2701,9 @@ void app_frame(void)
 /* ----------------------------------------------------------------- backup --- */
 #include "remote.inc"
 
+#ifdef __wasm__
+__attribute__((export_name("gz_page"))) int gz_page(void) { return ui.saving ? -1 : ui.page; }     /* the emulator's: what the keys are now */
+#endif
 int app_backup_playing(void) { return 0; }
 void app_backup_flush(void) { if (ui.set_at) settings_save(); }
 void app_backup_hold(int on) { backup_held = (uint8_t)(on != 0); }
@@ -2623,6 +2738,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pan")) *got = cl()->osc[ui.osc].pan;
     else if (!strcmp(what, "chord")) *got = set.chord;
     else if (!strncmp(what, "note", 4)) *got = osc_ct(cl(), (uint32_t)(what[4] - '1') % 6u);
+    else if (!strncmp(what, "env", 3)) *got = (int)(eng.ctl.env[(what[3] - '1') & 7] * 100.0f + 0.5f);
+    else if (!strncmp(what, "hits", 4)) *got = eng.prog.strike.steps[(what[4] - '1') & 7];
+    else if (!strncmp(what, "strike", 6)) *got = eng.prog.strike.depth[(what[6] - '1') & 7];
     else if (!strncmp(what, "loud", 4)) *got = (int)(eng.ctl.gate[(what[4] - '1') & 7] * 100.0f + 0.5f);
     else if (!strncmp(what, "sung", 4)) *got = sung(ui.cl, (uint32_t)(what[4] - '1') % 6u);
     else if (!strcmp(what, "peakhz")) *got = (int)((float)sp_top * DRONE_SR / (float)DRONE_HEARD + 0.5f);

@@ -23,7 +23,7 @@ they share it.
 | --- | --- |
 | `fm1_status`, `describe_sound`, `list_parameters` | what is sounding; every value; every control with its range |
 | `set_parameters` | any controls by name, in the units shown, several at once as one undo step |
-| `sound_drones`, `panic` | start and stop drones; silence |
+| `sound_drones`, `strike_drones`, `panic` | start and stop drones; hit them once; silence |
 | `play_chord`, `set_scale`, `set_progression` | harmony |
 | `play_solo`, `punch_in`, `mutate` | playing |
 | `list_scenes`, `recall_scene`, `save_scene` | the eight scenes; saving only when asked |

@@ -56,3 +56,10 @@ body.gz-on .tabs { max-width: 1240px; }
 #gz dialog label { display: block; margin: 0 0 12px; }
 #gz dialog select, #gz dialog input { display: block; width: 100%; box-sizing: border-box; }
 @media (max-width: 600px) { .gz-bar { position: static; } #gz .gz-c, #gz .gz-c input, #gz .gz-s { height: 34px; } .gz-c input::-webkit-slider-thumb { height: 34px; } }
+#gz .gz-strikes { min-width: 940px; grid-template-columns: 100px repeat(8, minmax(34px, 1fr)) repeat(2, minmax(96px, 2fr)) 60px 104px; }
+#gz .gz-hit { width: 100%; padding: 3px 6px; border-radius: 4px; }
+#gz .gz-step { height: 28px; padding: 0; border-radius: 4px; background: var(--well); }
+#gz .gz-step[aria-pressed="true"] { background: var(--k); }
+#gz .gz-step.gz-out { opacity: .3; }
+#gz .gz-step.gz-at:not(.gz-out) { box-shadow: inset 0 -4px 0 var(--fg); }
+@media (max-width: 600px) { #gz .gz-step { height: 34px; } }

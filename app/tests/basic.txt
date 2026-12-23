@@ -404,6 +404,9 @@ wait 60
 expect page 10
 tap ENV
 wait 60
+expect page 12
+tap ENV
+wait 60
 expect page 7
 expect second 0
 tap HOME
@@ -1565,3 +1568,76 @@ turn K3 4
 wait 1000
 expect chords 4
 expect pchord2 1
+# STRIKE: ENV's fourth. ALL up: one drone after the other, a music box. The upper keys are its steps, not scenes
+key 26 down 100 0
+wait 60
+key 26 up
+wait 3000
+tap HOME
+wait 60
+tap ENV
+wait 60
+tap ENV
+wait 60
+tap ENV
+wait 60
+expect page 10
+tap ENV
+wait 60
+expect page 12
+turn SELECT 9
+wait 200
+expect all 1
+turn K1 127 10
+wait 1500
+expect strike1 127
+expect strike8 127
+expect hits1 1
+expect hits8 128
+turn SELECT -8
+wait 200
+expect cluster 1
+expect all 0
+expect scene 8
+key 18 down 100 0
+wait 60
+key 18 up
+wait 200
+expect hits1 5
+expect hits2 2
+expect scene 8
+expect page 12
+key 18 down 100 0
+wait 60
+key 18 up
+wait 200
+expect hits1 1
+tap REC
+wait 300
+expect hits1 5
+# a tap strikes, whatever the clock is doing
+turn K2 -60 10
+wait 1500
+# a drone switched off is not struck by the clock, and what it was rings out
+tap ENV
+wait 60
+expect page 7
+# SAVE keeps them: another scene, and back
+tap SAVE
+wait 200
+key 23 down 100 0
+wait 900
+key 23 up
+wait 1500
+key 14 down 100 0
+wait 60
+key 14 up
+wait 3500
+expect strike1 0
+key 23 down 100 0
+wait 60
+key 23 up
+wait 3500
+expect strike1 127
+expect hits1 5
+expect hits8 128

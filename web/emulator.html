@@ -350,7 +350,7 @@ class Fm1Engine {
     if (R) R.set(new Float32Array(this.mem.buffer, ex.web_out_r(), n));
   }
   publish() {
-    const ex = this.ex, msg = { type: 'frame', lit: ex.web_lit_buttons() >>> 0, litKeys: ex.web_lit_keys() >>> 0, dim: ex.web_dim_buttons() >>> 0, dimKeys: ex.web_dim_keys() >>> 0 };
+    const ex = this.ex, msg = { type: 'frame', lit: ex.web_lit_buttons() >>> 0, litKeys: ex.web_lit_keys() >>> 0, dim: ex.web_dim_buttons() >>> 0, dimKeys: ex.web_dim_keys() >>> 0, page: ex.gz_page ? ex.gz_page() : 0 };
     const transfer = [];
     const said = ex.web_said_len();
     if (said) { msg.said = new Uint8Array(this.mem.buffer, ex.web_said_buf(), said).slice(); ex.web_said_clear(); transfer.push(msg.said.buffer); }
@@ -410,12 +410,12 @@ function blit(fb) {
 let zoomed = 'play';
 function lights(d) {
   /* the page that's up, from its button: in Zoom and Chord the keys are notes, so say which */
-  const mode = d.lit >>> 4 & 1 || d.lit >>> 9 & 1 || (d.lit && !((d.lit | d.dim) >>> 1 & 1)) ? 'notes' : 'play';
+  const mode = d.lit >>> 4 & 1 || d.lit >>> 9 & 1 || (d.lit && !((d.lit | d.dim) >>> 1 & 1)) ? 'notes' : d.page === 12 ? 'steps' : 'play';
   if (mode !== zoomed) {
     zoomed = mode;
     WHITE.forEach((k, w) => {
       const n = NOTE[k % 12] + (3 + Math.floor((k + 5) / 12));
-      capEls[w].textContent = mode === 'notes' ? n : w > 7 ? 'SCENE ' + (w - 7) : 'DRONE ' + (w + 1);
+      capEls[w].textContent = mode === 'notes' ? n : w > 7 ? (mode === 'steps' ? 'STEP ' : 'SCENE ') + (w - 7) : 'DRONE ' + (w + 1);
       capEls[w].classList.toggle('zoom', mode === 'notes');
     });
     fnEls.forEach(([k, e, t]) => { e.textContent = mode === 'notes' ? NOTE[k % 12] : t; });

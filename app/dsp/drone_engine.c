@@ -210,7 +210,9 @@ uint32_t drone_gap_down(uint32_t kind, uint32_t step, uint32_t n)
 }
 
 float drone_gap_level(const drone_t *d, uint32_t n) { return d->lead == n + 1u ? 1.0f : 1.0f - d->ctl.dip * d->ctl.duck[n]; }
-float drone_level(const drone_t *d, uint32_t n) { return d->ctl.gate[n] * drone_gap_level(d, n) * (d->lead == n + 1u ? 1.0f : d->ctl.under); }
+float drone_ring_s(uint32_t v) { return 0.05f * fm_exp2f((float)(DRONE_RING_AT(v) - 1u) * (7.907f / 126.0f)); }
+float drone_struck(const drone_t *d, uint32_t n) { return d->ctl.gate[n] + (d->ctl.env[n] - d->ctl.gate[n]) * d->ctl.dep[n]; }
+float drone_level(const drone_t *d, uint32_t n) { return drone_struck(d, n) * drone_gap_level(d, n) * (d->lead == n + 1u ? 1.0f : d->ctl.under); }
 
 void drone_clock(drone_t *d, uint32_t st)
 {
@@ -265,6 +267,16 @@ static void control_gaps(drone_t *d)
         const float g = (float)d->prog.glide * U7;
         c->prog_at = d->prog_hold ? d->prog_hold - 1u : (c->step >> DRONE_PROG_AT(d->prog.every)) % d->prog.steps;
         c->prog_k = 0.002f / (0.008f + g * g * 1.2f);
+    }
+    if (c->step != c->hit_step) {                           /* the strikes: each drone by its own loop of the same clock */
+        const strikes_t *s = &d->prog.strike;
+        for (i = 0; i < DRONE_CLUSTERS; i++) {
+            const uint32_t e = s->loop[i] >> 4, at = c->step >> e;
+            c->hit_at[i] = (uint8_t)(at % DRONE_LOOP_AT(s->loop[i]));
+            if (at != c->hit_step >> e && s->steps[i] >> c->hit_at[i] & 1u && d->edit[i].on && d->lead != i + 1u)
+                c->hit |= 1u << i;                          /* (the lead is struck by its keys) */
+        }
+        c->hit_step = c->step;
     }
     {   /* the runner, by the same clock */
         const uint32_t e = m->every < 6u ? m->every : 5u, steps = DRONE_STEPS_AT(m->steps) & 15u;
@@ -343,6 +355,22 @@ static void control_cluster(drone_t *d, uint32_t n)
         c->lead_was = n + 1u, c->lead_at = c->lead_push = 0.0f;
     if (c->gate[n] < 0.0005f && gate == 0.0f)
         c->gate[n] = 0.0f;
+    {   /* the strike: up at once (the render ramps it in over a block, 3 ms: no click), and down */
+        const uint8_t deep = d->prog.strike.depth[n], asked = DRONE_LOAD(&d->hit[n]);
+        c->dep[n] += ((float)deep * U7 - c->dep[n]) * k;
+        if (!deep && c->dep[n] < 0.001f)
+            c->dep[n] = 0.0f;
+        if (asked != c->hit_was[n] || c->hit >> n & 1u)
+            c->env[n] = d->punch[PUNCH_PANIC] ? 0.0f : 1.0f;
+        else if (c->env[n] > 0.0f) {
+            v = d->punch[PUNCH_PANIC] ? 0.02f : 6.9f / (DRONE_CTL_HZ * drone_ring_s(d->prog.strike.decay[n]));
+            c->env[n] -= c->env[n] * (v * (1.0f - 0.5f * v));
+            if (c->env[n] < 0.0005f)
+                c->env[n] = 0.0f;
+        }
+        c->hit_was[n] = asked;
+        c->hit &= ~(1u << n);
+    }
     sw = (float)d->touch[n] * U7;
     if (a->on)
         sw = fm_maxf(sw, (float)d->midi_press * U7);
@@ -353,9 +381,11 @@ static void control_cluster(drone_t *d, uint32_t n)
     v = c->down >> n & 1u ? 1.0f : 0.0f;
     c->duck[n] += (v - c->duck[n]) * (v > c->duck[n] ? c->duck_in : c->duck_out);
     amp = drone_level(d, n);               /* (a held key plays through its gap) */
+    sw *= 1.0f - c->dep[n];                                 /* (a struck one isn't leant on) */
     amp += sw * (1.0f - amp);                               /* an unlatched cluster sounds while it is held */
     if (d->touch_dest == TOUCH_VOLUME)
         amp += 0.7f * sw * c->gate[n];
+    sw = c->swell[n];
 
     /* wave morph and cross-FM */
     m = (float)a->morph + ((float)b->morph - (float)a->morph) * x;
@@ -1067,9 +1097,12 @@ void drone_midi(drone_t *d, uint32_t st, uint32_t d1, uint32_t d2)
             cluster_t *c = &d->edit[d->midi_next % DRONE_CLUSTERS];
             c->root_ct = (int16_t)clamp_ct(drone_snap(d, (int32_t)d1 - 60) * 100);
             c->on = 1;
+            d->ctl.hit |= 1u << d->midi_next % DRONE_CLUSTERS;
             d->midi_next = (uint8_t)((d->midi_next + 1u) % DRONE_CLUSTERS);
         } else {
             d->midi_st = (int8_t)((int32_t)d1 - 60);
+            if (d->midi_mode == MIDI_GATED)
+                d->ctl.hit |= 0xF0u;                        /* (the four it brings in) */
         }
     } else if (kind == 0x80u || kind == 0x90u) {
         if (d->midi_held)
@@ -1191,7 +1224,8 @@ int drone_prog_valid(const prog_t *p)
     if (p->steps > 8u || p->every > 7u || p->glide > 127u || p->voicing >= DRONE_VOICINGS || p->each > 1u || p->just > 1u)
         return 0;
     for (i = 0; i < 8u; i++)
-        if (p->root[i] < -24 || p->root[i] > 24 || p->chord[i] >= DRONE_CHORDS)
+        if (p->root[i] < -24 || p->root[i] > 24 || p->chord[i] >= DRONE_CHORDS || p->strike.depth[i] > 127u || p->strike.decay[i] > 127u
+            || (p->strike.loop[i] & 15u) > 8u || p->strike.loop[i] >> 4 > 5u)
             return 0;
     return 1;
 }

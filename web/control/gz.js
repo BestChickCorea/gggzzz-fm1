@@ -9,14 +9,14 @@ export const SCOPES = ['one', 'drone', 'oscillator', 'step', 'chord'];
 const A = [1, 8, 8, 1, 1], B = [1, 1, 6, 8, 8];
 const HEAD = [0xF0, 0x7D, 0x47, 0x5A];
 const CMD = { hello: 1, describe: 2, dump: 3, set: 4, state: 5, act: 6, names: 7, text: 8 };
-export const ACT = { scene: 1, save: 2, undo: 3, redo: 4, panic: 5, punch: 6, mutate: 7, chord: 8, snap: 9, copy: 10, reset: 11, solo: 12 };
+export const ACT = { scene: 1, save: 2, undo: 3, redo: 4, panic: 5, punch: 6, mutate: 7, chord: 8, snap: 9, copy: 10, reset: 11, solo: 12, strike: 13 };
 export const PUNCHES = ['Cross-FM', 'Ring', '-1 Oct', '-2 Oct', 'Swarm', 'Filter', 'Freeze', 'Spin', 'Sag'];
 export const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const two = v => [(v >> 7) & 127, v & 127], val = v => two(v + 8192), num = (d, i) => (d[i] << 7) | d[i + 1];
 const str = d => String.fromCharCode(...d);
 
 /* ---- how a value reads: as the firmware's param_text does (tests/control_test.mjs holds the two together) ---- */
-const F = { PCT: 0, NOTE: 1, ST: 2, CT: 3, PAN: 4, HZ: 5, GRAIN: 6, ECHO: 7, DECAY: 8, SPEED: 9, SPCT: 10, DEG: 11, DRIFT: 12, MOTION: 13, LIST: 14, SEMI: 15, NOTES: 16 };
+const F = { PCT: 0, NOTE: 1, ST: 2, CT: 3, PAN: 4, HZ: 5, GRAIN: 6, ECHO: 7, DECAY: 8, SPEED: 9, SPCT: 10, DEG: 11, DRIFT: 12, MOTION: 13, LIST: 14, SEMI: 15, NOTES: 16, HITS: 17, RING: 18 };
 export const FORMAT = F;
 const t = x => Math.trunc(x), r5 = x => t(x + 0.5), sgn = v => (v > 0 ? '+' : '') + v;
 export function noteName(st) { const n = st + 1200; return NOTES[n % 12] + (Math.floor(n / 12) - 100 + 4); }
@@ -43,6 +43,8 @@ export function text(c, v) {
     case F.MOTION: return `${t((v * 100 + 32) / 64)}%`;
     case F.LIST: return c.choices[v - c.lo] ?? String(v);
     case F.NOTES: return NOTES.filter((_, i) => v >> i & 1).length + ' notes';
+    case F.HITS: return [...Array(8)].map((_, i) => v >> i & 1 ? 'X' : '-').join('');
+    case F.RING: { const h = r5(0.05 * 2 ** ((v - 1) * (7.907 / 126)) * 100); return h < 100 ? `0.${String(h).padStart(2, '0')} S` : `${Math.floor(h / 100)}.${Math.floor(h / 10) % 10} S`; }
     default: return String(v);
   }
 }
@@ -62,6 +64,15 @@ export function parse(c, x, now = 0) {
     if (Array.isArray(x)) { let m = 0; for (const n of x) { const k = typeof n === 'number' ? { pc: n % 12 } : noteNumber(n); if (!k) throw new Error(`"${n}" isn't a note.`); m |= 1 << k.pc; } return fit(m); }
     if (typeof x === 'number') return fit(x);
     return parse(c, String(x).split(/[\s,]+/).filter(Boolean), now);
+  }
+  if (c.format === F.HITS) {                                    /* "X--X--X-", "1 4 7", [1, 4, 7], "none", "all" */
+    const s = Array.isArray(x) ? x.join(' ') : String(x).trim().toLowerCase();
+    if (s === 'none' || s === 'off' || s === '') return fit(0);
+    if (s === 'all') return fit(255);
+    if (/^[x.\-_ ]+$/.test(s)) { const p = s.replace(/ /g, ''); if (p.length > 8) throw new Error(`${c.key}: there are eight steps.`); return fit([...p].reduce((m, ch, i) => m | (ch === 'x' ? 1 << i : 0), 0)); }
+    let m = 0;
+    for (const n of s.split(/[\s,]+/)) { if (!/^[1-8]$/.test(n)) throw new Error(`${c.key}: "${n}" isn't a step; they go from 1 to 8 ("1 4 7", or "X--X--X-").`); m |= 1 << n - 1; }
+    return fit(m);
   }
   if (c.format === F.LIST) {
     const want = plain(x), names = c.choices.map(plain);
@@ -84,7 +95,7 @@ export function parse(c, x, now = 0) {
   }
   let want = typeof x === 'number' ? x : parseFloat(String(x).replace(/[^\d.+-]/g, ''));
   if (!Number.isFinite(want)) throw new Error(`${c.key}: "${x}" isn't a value (it reads like ${text(c, now)}).`);
-  if (typeof x === 'string' && /\dms\b|\d\s+ms\b/i.test(x) && c.format === F.DECAY) want /= 1000;
+  if (typeof x === 'string' && /\dms\b|\d\s+ms\b/i.test(x) && (c.format === F.DECAY || c.format === F.RING)) want /= 1000;
   if (typeof x === 'string' && /\d\s*s\b/i.test(x) && !/ms/i.test(x) && (c.format === F.ECHO || c.format === F.GRAIN)) want *= 1000;
   let best = c.lo, far = Infinity;
   for (let v = c.lo; v <= c.hi; v++) { const d = Math.abs(parseFloat(text(c, v)) - want); if (d < far) { far = d; best = v; } }
@@ -156,7 +167,7 @@ export class Gz {
   async state() {
     const d = await this.ask(CMD.state);
     return { hash: d.slice(0, 4).join('.'), scene: d[4], dirty: !!(d[5] & 1), canUndo: !!(d[5] & 2), canRedo: !!(d[5] & 4), twoCores: !!(d[5] & 8), midiClock: !!(d[5] & 16),
-      saving: !!(d[5] & 32), halfway: !!(d[5] & 64), load: d[6], light: d[7], step: d[8], beat: d[9] / 127, run: d[10], prog: d[11], solo: d[12], punch: num(d, 13), levels: d.slice(15, 23).map(v => v / 127) };
+      saving: !!(d[5] & 32), halfway: !!(d[5] & 64), load: d[6], light: d[7], step: d[8], beat: d[9] / 127, run: d[10], prog: d[11], solo: d[12], punch: num(d, 13), levels: d.slice(15, 23).map(v => v / 127), hitAt: d.slice(23, 31) };
   }
   async act(name, ...args) {
     const d = await this.ask(CMD.act, [ACT[name], ...args]);
@@ -164,5 +175,6 @@ export class Gz {
   }
   async scenes() { return str(await this.ask(CMD.names)).split('\0').slice(0, 8); }
   saveScene(i, name) { return this.act('save', i, ...(name ? [...name.toUpperCase().slice(0, 11)].map(ch => ch.charCodeAt(0) & 127) : [])); }
+  strike(drones) { return this.act('strike', ...two(drones.reduce((m, d) => m | 1 << d, 0))); }
   async textThere(c, v) { return str(await this.ask(CMD.text, [...two(c.i), ...val(v)])); }
 }

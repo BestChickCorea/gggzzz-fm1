@@ -161,8 +161,19 @@ typedef struct {
     uint8_t every;                          /* each lasts 1 << every of the gaps' steps, 0 .. 5 */
     uint8_t chords;                         /* a bit for each drone with a chord inside */
 } moves_t;
+/* Strikes: a drone hit, by the clock, a key or the computer. At once up, then down by itself. It stands in for the drone's
+ * steady level as far as `depth` says, and needs no fades: what was struck rings out after the drone is off */
+typedef struct {
+    uint8_t depth[8];                       /* a drone each: 0 off .. 127 nothing but the strikes */
+    uint8_t decay[8];                       /* 1 .. 127 = 0.05 .. 12 s, to nothing; 0 = never set: 1.5 s */
+    uint8_t steps[8];                       /* a bit for each of the eight steps it's struck on */
+    uint8_t loop[8];                        /* low half: 1 .. 8 steps and round again, 0 = 8; high half: each lasts 1 << it of the gaps' steps, 0 .. 5 */
+} strikes_t;
+#define DRONE_RING_AT(v) ((v) ? (v) : 79u)
+#define DRONE_LOOP_AT(v) (((v) & 15u) - 1u < 8u ? (v) & 15u : 8u)
 /* A chord progression, a scene's: up to eight chords in turn. It plays over what the drones are set to and changes none of
- * it: each drone keeps its register and takes the chord there, whole or a note of it. 32 bytes, stored by the app */
+ * it: each drone keeps its register and takes the chord there, whole or a note of it. The strikes lie
+ * behind it, as the scene itself is full. 64 bytes, stored by the app; to 0.19 only the first 32 */
 typedef struct {
     uint8_t steps;                          /* 0 off .. 8 */
     uint8_t every;                          /* each lasts so many of the gaps' steps: 1 + log2 (1 .. 7); 0 = never set: 4 */
@@ -171,7 +182,9 @@ typedef struct {
     int8_t root[8];                         /* semitones from C4 */
     uint8_t chord[8];
     uint8_t rsv[10];
+    strikes_t strike;
 } prog_t;
+#define DRONE_PROG_V1_SIZE 32u
 #define DRONE_PROG_AT(v) ((v) ? (v) - 1u : 2u)
 enum { LANE_CUTOFF, LANE_RESO, LANE_FOLD, LANE_PITCH, DRONE_LANES };
 #define DRONE_LANE_NOTES 14
@@ -371,6 +384,9 @@ typedef struct {                            /* the control step's own */
     float run_v[3], run_k, run_at[DRONE_NOSC];      /* its lanes on their way; each oscillator's shift, octaves */
     float beat, dip, duck[DRONE_CLUSTERS], duck_in, duck_out;    /* how deep; each drone's, 0 .. 1; how fast it goes and comes */
     uint32_t down;                          /* a bit for each drone that's dropped now */
+    float env[DRONE_CLUSTERS], dep[DRONE_CLUSTERS];             /* the strikes: where each is, 1 .. 0; how much of the drone they are */
+    uint8_t hit_at[DRONE_CLUSTERS], hit_was[DRONE_CLUSTERS];    /* the step each is on; the asked-for hits it has answered */
+    uint32_t hit, hit_step;                 /* a bit for each to strike now; the gaps' step last seen */
     uint32_t ticks, clk_age;                /* a MIDI clock's, and control steps since the last */
     float clk_per;                          /* control steps between two of them */
     uint8_t clk_on;
@@ -409,6 +425,7 @@ typedef struct {
     uint8_t lead_on, lead_press;            /* a key is down; how hard, 0 .. 127: towards wave B */
     uint8_t lead_duck;                      /* how far the others go down for it: 0 not .. 127 to nothing */
     prog_t prog;
+    uint8_t hit[DRONE_CLUSTERS];            /* one more = strike it now (main loop) */
     uint8_t prog_hold;                      /* 1 + the step to stay on while it's edited; 0: they go round */
     uint8_t scale_chords;                   /* chords keep to the scale, too */
     uint16_t scale;                         /* the notes there are: a bit each, C .. B; 0xFFF all */
@@ -471,6 +488,8 @@ void drone_snap_all(drone_t *d);        /* every root to the scale, and every os
 uint32_t drone_chord_mask_at(const drone_t *d, int32_t note, uint32_t chord);     /* as drone_chord_mask, as the scale leaves it there */
 const char *drone_chord_name_at(const drone_t *d, int32_t note, uint32_t chord);
 void drone_set_lead(drone_t *d, float glide, float release);     /* seconds */
+float drone_ring_s(uint32_t v);         /* a strike's decay as seconds */
+float drone_struck(const drone_t *d, uint32_t n);       /* a drone's own level, the latch's and the strike's, before the gaps: 0 .. 1 */
 float drone_level(const drone_t *d, uint32_t n);        /* how much of a drone sounds now, 0 .. 1, without a held key's swell */
 void drone_clock(drone_t *d, uint32_t st);      /* MIDI 0xF8 clock, 0xFA start, 0xFB continue, 0xFC stop: from the control step's interrupt */
 uint32_t drone_gap_down(uint32_t kind, uint32_t step, uint32_t n);      /* of n drones, a bit for each that's down in a step */
@@ -499,7 +518,7 @@ const char *drone_spread_name(uint32_t t);
 /* ------------------------------------------------------------ layout checks --- */
 _Static_assert(sizeof(osc_param_t) == 6, "osc_param_t");
 _Static_assert(sizeof(cluster_t) == 48, "cluster_t: stored in flash");
-_Static_assert(sizeof(prog_t) == 32, "prog_t: stored in flash");
+_Static_assert(sizeof(prog_t) == 64, "prog_t: stored in flash");
 _Static_assert(sizeof(moves_t) == DRONE_MOVES, "moves_t: spread over spare bytes in a scene");
 _Static_assert(sizeof(drone_scene_t) == 480, "drone_scene_t: stored in flash");
 _Static_assert(sizeof(drone_scene_t) * DRONE_SCENES <= 3840, "the scenes: one fm1-base store object");

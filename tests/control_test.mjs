@@ -85,6 +85,8 @@ await gz.set([{ c: c('scale.notes'), value: parse(c('scale.notes'), 'C E G').val
 await gz.read(); is('make the scale OWN', gz.text('scale.kind'), c('scale.kind').choices.at(-1));
 await gz.act('solo', 3, 64 + 7, 100); sim.run(200); is('solo', (await gz.state()).solo, 3); await gz.act('solo', 0, 127, 0); is('solo off', (await gz.state()).solo, 0);
 await gz.act('punch', 0, 100); yes('a punch-in held', (await gz.state()).punch & 1); await gz.act('punch', 0, 0); is('let go', (await gz.state()).punch, 0);
+await gz.set([...Array(8)].map((_, a) => ({ c: c('strike.amount'), a, value: a === 4 ? 127 : 0 }))); await gz.set([{ c: c('drone.on'), a: 4, value: 0 }, { c: c('strike.decay'), a: 4, value: 79 }]); sim.run(9000);
+await gz.strike([4]); sim.run(30); yes('a drone that is off is struck', (await gz.state()).levels[4] > 0.5); sim.run(3000); is('and rings out', (await gz.state()).levels[4], 0); is('where its loop is', (await gz.state()).hitAt.length, 8);
 await gz.act('mutate'); await gz.act('copy', 0, 8); await gz.read();
 for (const k of ['motion.rate', 'motion.shape', 'motion.to_pan']) is(`${k} copied to all`, new Set([...Array(8)].map((_, a) => gz.get(k, a))).size, 1);
 await gz.set([{ c: c('osc.pan'), a: 1, b: 1, value: 40 }]); await gz.act('reset', 1, 6); await gz.read(); is('oscillators reset', gz.get('osc.pan', 1, 1), 0);
@@ -99,7 +101,8 @@ const P = (k, x, now) => text(c(k), parse(c(k), x, now).value);
 is('C#3', P('drone.root', 'C#3'), 'C#3'); is('Bb2', P('drone.root', 'Bb2'), 'A#2'); is('no octave: the nearest', P('drone.root', 'B', -1200), 'B2');
 is('50%', P('reverb.mix', '50%'), '50%'); is('50', P('reverb.mix', 50), '50%'); is('L 20', P('osc.pan', 'L 20'), 'L 20'); is('left 20', P('osc.pan', 'left 20'), 'L 20');
 is('a choice', P('scale.kind', 'Minor'), 'MINOR'); is('on', P('drone.on', true), 'ON');
+is('hits', P('strike.steps', '1 4 7'), 'X--X--X-'); is('hits drawn', P('strike.steps', 'x..x'), 'X--X----'); is('a ring', P('strike.decay', '1.5 s'), '1.5 S'); is('in ms', P('strike.decay', '300 ms').slice(0, 3), '0.3');
 yes('too much is said', parse(c('reverb.mix'), 150).clamped); is('and the end taken', P('reverb.mix', 150), '100%');
-for (const [k, x] of [['reverb.mix', 'lots'], ['scale.kind', 'zebra'], ['drone.root', 'H9']]) { e = ''; try { parse(c(k), x); } catch (y) { e = y.message; } yes(`${x} is refused`, e); }
+for (const [k, x] of [['reverb.mix', 'lots'], ['scale.kind', 'zebra'], ['drone.root', 'H9'], ['strike.steps', '9']]) { e = ''; try { parse(c(k), x); } catch (y) { e = y.message; } yes(`${x} is refused`, e); }
 console.log(`controls over USB: ${ok} checks passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

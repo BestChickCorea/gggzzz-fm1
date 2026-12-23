@@ -13,6 +13,12 @@ drone.width: the oscillators' stereo spread. fade.in and fade.out: how a drone c
 sweep.* is one slow wave for the whole sound, to the cutoff, resonance, buzz fold and vowel.
 runner.* is eight steps, in time (clock.speed), that push the cutoff, resonance, buzz fold (percent up or down) and pitch (steps of the scale, or semitones without one). runner.smooth slides between steps. runner.steps shortens the loop; runner.each_lasts slows it.
 gaps.* mutes the drones in turn: gaps.depth how deep, gaps.pattern in which order (PUMP: all together, like a sidechain), gaps.length how long each sounds, gaps.swell softens the edges.`,
+  strikes: `A strike makes a drone hit like a bell, a pluck or a pulse: up in a few milliseconds, then down over strike.decay (0.05 to 12 s, to silence).
+strike.amount: how much of the drone is the strike. 100%: silent between hits. 50%: a steady drone with an accent on it. 0%: off, a plain drone.
+strike.steps: which of eight steps it is hit on, as "X--X--X-" or "1 4 7". They follow clock.speed (or a MIDI clock). strike.loop: how many steps before it comes round, 1 to 8; strike.each_lasts slows it. Give each drone its own loop (5, 7, 8) and the pattern takes minutes to repeat: a music box.
+Only drones that are on are hit by the clock. strike_drones hits any of them once, on or not, if its strike.amount is over 0. play_solo on a struck drone plays each note as a strike: melodies on bells.
+The fades don't touch strikes: switched off, a drone rings out. motion.to_level still works on top; leave it at 0% for clean hits.
+Bells: SINE waves, GAMELAN or OVERTONES table with spread 60%+, decay 2 to 6 s, high roots. Plucks: SAW or SUPER, decay 0.3 to 0.8 s. A heartbeat or pistons: a low drone, decay 0.2 to 0.5 s, buzz fold up. Long reverb behind all of them.`,
   tone: `filter.cutoff is the main dark or bright. filter.resonance peaks there. filter.vowel turns it into a voice.
 sound.buzz_fold is a wavefolder: harmonics and edge; pull the cutoff down with it. sound.tension detunes or tightens the partials. sound.drift is slow random detune in cents.
 fx.chorus thickens; fx.echo with fx.echo_time and fx.grain is a ping-pong echo. reverb.mix, reverb.decay (0.4 to 30 s), reverb.tone (low: dark). reverb.shimmer feeds the reverb back transposed, by reverb.shimmer_notes: OCTAVE is the classic, FIFTH and OCT+5TH organ-like, DOWN dark, UP+DOWN both.
@@ -27,7 +33,8 @@ recall_scene glides to a saved scene (setup.scene_time says how long) and replac
 Warmer: cutoff 35 to 55%, resonance low, sound.drift 5 to 8 cents, fx.chorus 30 to 50%, some SAW morphed in.
 Cathedral: reverb.mix 60%+, decay 12 to 20 s, shimmer 30 to 50% OCTAVE, fades 5 S or more, tone 50%.
 Menacing: low roots a semitone or a DIM apart, buzz_fold 30 to 60% with cutoff 30%, sweep.to_cutoff 30% at 0.03 Hz, cross_fm on 2 and 4.
-Bells and mist: GAMELAN table on high drones, volume low, motion.to_level 50%+ at different rates, long reverb.
+Music box: drones 4 to 8 on SINE with GAMELAN or OVERTONES, strike.amount 100%, decay 2 to 4 s, loops of 5, 7 and 8 with one or two hits each, clock.speed 80 to 140, a scale set, over one quiet low drone. See strikes.
 Alive but still: motion rates all different and under 0.1 Hz, small to_pan and to_morph amounts, sweep.to_cutoff 15%.
+Machine: a low drone, buzz_fold up, strike.amount 100%, decay 0.3 s, steps "X---X---"; a second one off the beat.
 Pulsing: gaps.depth 60 to 100%, PUMP or UP, gaps.swell 40%, clock.speed 60 to 90.`,
 };

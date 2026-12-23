@@ -6,7 +6,7 @@ endorsed by M-VAVE. MPL-2.0.
 
 **Play it in your browser: https://bestchickcorea.github.io/gggzzz-fm1/**
 
-**Status: 0.19-dev, a development version. It runs on a real FM-1.**
+**Status: 0.20-dev, a development version. It runs on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
 browser. Back up your FM-1 before you install it; it's at your own risk.

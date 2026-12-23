@@ -121,7 +121,7 @@ function build() {
   });
   const drones = [];
   let part = 'drone';
-  for (const c of spec.filter(q => q.scope === 1 && q.key !== 'drone.on')) {
+  for (const c of spec.filter(q => q.scope === 1 && q.key !== 'drone.on' && !q.key.startsWith('strike.'))) {
     const p = c.key.split('.')[0];
     if (p !== part) { part = p; drones.push($('span', { className: 'rule' }, p === 'motion' ? 'Its own slow motion' : 'How it comes and goes')); }
     drones.push(name(nice(c.label)), ...Array.from({ length: 8 }, (_, d) => control(c, d, 0, `Drone ${d + 1} ${nice(c.label)}`, d)));
@@ -135,6 +135,34 @@ function build() {
   const pick = $('div', { className: 'gz-line', role: 'group', ariaLabel: 'Which drone' }, ...Array.from({ length: 8 }, (_, d) => { const b = button(`${d + 1}`, () => { osc = d; oscs(pick); }); return b; }));
   const os = section('Oscillators of drone', '', ui.osc); os.firstChild.append(pick);
   oscs(pick);
+
+  /* strikes: a row a drone; its eight steps, then how it's struck */
+  ui.hits = [];
+  const hs = by('strike.steps'), sk = [['strike.amount', 'Strike'], ['strike.decay', 'Decay'], ['strike.loop', 'Steps'], ['strike.each_lasts', 'Each lasts']];
+  const sg = [name(''), ...Array.from({ length: 8 }, (_, i) => $('span', { className: 'col' }, `${i + 1}`)), ...sk.map(([, t]) => $('span', { className: 'col' }, t))];
+  for (let d = 0; hs && d < 8; d++) {                      /* (a 0.19 has none) */
+    const go = button(`Drone ${d + 1}`, () => { if (live) gz.strike([d]).catch(e => gz.lost ? lost(e) : say(e.message, true)); }, 'plain gz-hit');
+    go.setAttribute('aria-label', `Strike drone ${d + 1} now`); go.title = 'Strike it now';
+    const n = $('span', { className: 'name' }, go), row_ = [];
+    for (let i = 0; i < 8; i++) {
+      const b = $('button', { type: 'button', className: 'gz-step' });
+      b.style.setProperty('--k', `var(--c${d})`); b.setAttribute('aria-label', `Drone ${d + 1} struck on step ${i + 1}`);
+      b.onclick = () => {
+        const v = values[at(hs, d, 0)] ^ 1 << i, am = by('strike.amount');
+        stepNext = true; put(hs, d, 0, v);
+        if (v >> i & 1 && !values[at(am, d, 0)]) { put(am, d, 0, 127); if (!values[at(on, d, 0)]) put(on, d, 0, 1); }     /* (as on the FM-1: the first makes it a struck one) */
+        ended();
+      };
+      row_.push(b);
+    }
+    ui.hits.push(row_);
+    show(at(hs, d, 0), v => row_.forEach((b, i) => b.setAttribute('aria-pressed', !!(v >> i & 1))));
+    show(at(by('strike.loop'), d, 0), v => row_.forEach((b, i) => b.classList.toggle('gz-out', i >= v)));
+    sg.push(n, ...row_, ...sk.map(([k, t]) => control(by(k), d, 0, `Drone ${d + 1} ${t === 'Steps' ? 'strike steps' : t === 'Each lasts' ? 'strike step lasts' : t}`, d)));
+  }
+  const sbox = $('div', { className: 'gz-grid gz-strikes' }, ...sg);
+  const strikes = hs ? section('Strikes', 'Bells, pulses and plucks: up at once, then down over the decay. Press a drone’s name to strike it now.', $('div', { className: 'gz-scroll' }, sbox))
+    : section('Strikes', 'This FM-1 has an older GGGZZZ. Install the newest one on the Install tab to strike the drones.');
 
   /* chords, scale, progression */
   const sel = (opts, v) => { const s = $('select', {}, ...opts.map((t, i) => $('option', { value: i }, t))); s.value = v; return s; };
@@ -175,7 +203,7 @@ function build() {
   const setup = section('Solo and setup', '', $('div', { className: 'gz-groups' }, group('Solo', row('solo.glide'), row('solo.release'), row('solo.others')),
     group('Playing', row('setup.scene_time', 'Scene time'), row('setup.touch_to'), row('setup.touch_release'), row('setup.octave'), row('setup.tune')), group('MIDI', row('setup.midi_notes', 'Notes do'), row('setup.midi_channel', 'Channel'))));
   const claude = section('Let Claude play it', '', $('p', {}, 'With the FM-1 plugged into your computer, Claude can do everything on this page: you say what you want to hear, it moves the controls. ', $('a', { href: 'https://bestchickcorea.github.io/gggzzz-fm1/claude/GGGZZZ.mcpb' }, 'Download GGGZZZ.mcpb'), ' and double-click it: the Claude desktop app installs it. On Windows, close this page while Claude works.'));
-  ui.body.append(bar, dr, sound, chord, prog, runner, os, perform, setup, claude);
+  ui.body.append(bar, dr, strikes, sound, chord, prog, runner, os, perform, setup, claude);
   names(); lock();
 }
 function oscs(pick) {
@@ -224,6 +252,7 @@ async function follow() {
       ui.steps.forEach((e, i) => e.classList.toggle('gz-now', i === state.run)); const some = values[by('prog.chords').at];
       ui.chords.forEach((e, i) => e.classList.toggle('gz-now', !!some && i === state.prog));
       ui.scenes.forEach((b, i) => b.setAttribute('aria-pressed', i === state.scene));
+      ui.hits.forEach((r, d) => r.forEach((b, i) => b.classList.toggle('gz-at', i === state.hitAt[d])));
       ui.undo.disabled = !state.canUndo; ui.redo.disabled = !state.canRedo;
       ui.punches.forEach((b, i) => b.setAttribute('aria-pressed', !!(state.punch >> i & 1)));
       if (state.hash !== seen && !waiting.size && dragging === null) {
