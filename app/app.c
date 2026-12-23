@@ -24,9 +24,11 @@ static void cpu1_job(uint32_t arg)               /* CPU1: its pairs, into its ow
     RENDER_PAIRS(&eng, DRONE_PAIRS - DRONE_CPU1_PAIRS, DRONE_PAIRS, &eng.share[1]);
 }
 
+static volatile uint8_t hush;                    /* the sound is held down while the flash is written */
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)      /* the audio interrupt, CPU0 */
 {
-    const float gain = (float)master_q12 * (1.0f / 4096.0f);
+    const float gain = hush ? 0.0f : (float)master_q12 * (1.0f / 4096.0f);
     uint32_t done;
     for (done = 0; done + DRONE_BLOCK <= n; done += DRONE_BLOCK) {
         int handed;
@@ -141,7 +143,7 @@ enum { PG_CLUSTER, PG_ZOOM, PG_PERFORM, PG_FX, PG_MOTION, PG_SETUP, PG_CHORD, PG
 static const char *const PAGE[NPAGES] = {"DRONE", "OSC ZOOM", "PERFORM", "EFFECTS", "MOTION", "SETUP", "CHORD", "FADES"};
 static struct {
     uint32_t keys, btn, down_at[NKEYS];
-    uint32_t msg_until, set_at, held_at;
+    uint32_t msg_until, set_at, held_at, loud_at, write_at, saves;
     uint8_t page, cl, osc, redraw, saving, scene, blended, dirty, hot, held_used, full;
     uint32_t pick_keys;                          /* keys that went down on a page where they pick, not play */
     uint32_t peek_at;                            /* a page button went down: held, its page goes when it's let go */
@@ -324,7 +326,29 @@ static char *put_fade(char *p, uint32_t at, int out)     /* a fade's seconds: 0.
     return put(p, " S");
 }
 
-static void set_touched(void)                    /* a setting changed: saved once the hand has left it */
+/* A write to the flash stops the whole chip, sound and lights too, for most of a second. So nothing is written by itself
+ * while there's anything to hear: the settings (the scene last played among them) wait until every drone has faded and the
+ * echo with them, or go along with a scene when SAVE writes one */
+static int quiet(void)
+{
+    uint32_t i;
+    for (i = 0; i < DRONE_CLUSTERS; i++)
+        if (eng.edit[i].on || eng.ctl.gate[i] > 0.0f || eng.ctl.swell[i] > 0.01f)
+            return 0;
+    for (i = 0; i < DRONE_SCOPE; i++)
+        if (eng.scope[i] > 1 || eng.scope[i] < -1)
+            return 0;
+    return 1;
+}
+
+static void settings_save(void)
+{
+    ui.set_at = 0;
+    ui.saves++;
+    plat_store_save(OBJ_SETTINGS, &set, sizeof set);
+}
+
+static void set_touched(void)                    /* a setting changed: saved when it's next quiet */
 {
     settings_apply();
     ui.set_at = plat_ms() | 1u;
@@ -782,10 +806,21 @@ static void page_to(uint32_t p)
 /* ---- scenes ---- */
 static void scene_name(char *p, uint32_t i) { put(put(put_n(p, (int32_t)i + 1), " "), scenes[i].name); }
 
-static void scene_save(uint32_t i)
+/* SAVE, with drones sounding: the sound ducks first (it glides, 6 ms), the pause comes in the silence, and it's back */
+static void scenes_write(void)
 {
     char t[20];
-    int rc;
+    const int rc = backup_held ? -1 : plat_store_save(OBJ_SCENES, scenes, sizeof scenes);
+    ui.write_at = 0;
+    if (!backup_held)
+        settings_save();                         /* (the one pause does for both) */
+    hush = 0;
+    scene_name(t, set.scene);
+    app_say(rc ? "NOT SAVED" : "SAVED", t);
+}
+
+static void scene_save(uint32_t i)
+{
     uint32_t n = sizeof ui.name;
     while (n && (!ui.name[n - 1u] || ui.name[n - 1u] == ' '))
         ui.name[--n] = 0;                        /* no spaces after it */
@@ -793,12 +828,10 @@ static void scene_save(uint32_t i)
         put_n(put(ui.name, "SCENE "), (int32_t)i + 1);
     memcpy(scenes[i].name, ui.name, sizeof ui.name);
     drone_scene_capture(&eng, &scenes[i]);
-    rc = backup_held ? -1 : plat_store_save(OBJ_SCENES, scenes, sizeof scenes);
     ui.saving = ui.dirty = 0;
     set.scene = ui.scene = (uint8_t)i;
-    set_touched();
-    scene_name(t, i);
-    app_say(rc ? "NOT SAVED" : "SAVED", t);
+    hush = 1;
+    ui.write_at = plat_ms() | 1u;
 }
 
 #define SAVE_HOLD 700u                           /* ms: a scene's key held this long writes over it */
@@ -1953,10 +1986,12 @@ void app_frame(void)
         ui.msg_until = 0, ui.redraw = 1;
     if (ui.knob_hot && now - ui.held_at > 900u)
         ui.knob_hot = 0, ui.redraw = 1;
-    if (ui.set_at && now - ui.set_at > 1500u && !backup_held) {
-        ui.set_at = 0;
-        plat_store_save(OBJ_SETTINGS, &set, sizeof set);
-    }
+    if (ui.write_at && now - ui.write_at > 60u)
+        scenes_write();
+    if (!quiet())
+        ui.loud_at = now;
+    if (ui.set_at && now - ui.set_at > 1500u && now - ui.loud_at > 1000u && !backup_held)
+        settings_save();
     if (eng.shed && (int32_t)(now - load_until) > 0) {   /* four quiet seconds: an oscillator a cluster comes back */
         eng.shed--;
         load_until = now + 4000u;
@@ -1994,7 +2029,7 @@ void app_frame(void)
 
 /* ----------------------------------------------------------------- backup --- */
 int app_backup_playing(void) { return 0; }
-void app_backup_flush(void) { if (ui.set_at) { ui.set_at = 0; plat_store_save(OBJ_SETTINGS, &set, sizeof set); } }
+void app_backup_flush(void) { if (ui.set_at) settings_save(); }
 void app_backup_hold(int on) { backup_held = (uint8_t)(on != 0); }
 void app_backup_restored(void)
 {
@@ -2029,6 +2064,7 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "loud", 4)) *got = (int)(eng.ctl.gate[(what[4] - '1') & 7] * 100.0f + 0.5f);
     else if (!strncmp(what, "sung", 4)) *got = sung(ui.cl, (uint32_t)(what[4] - '1') % 6u);
     else if (!strcmp(what, "peakhz")) *got = (int)((float)sp_top * DRONE_SR / (float)DRONE_HEARD + 0.5f);
+    else if (!strcmp(what, "saves")) *got = (int)ui.saves;
     else if (!strcmp(what, "each")) *got = note_each();
     else if (!strcmp(what, "voicing")) *got = (int)voicing();
     else if (!strcmp(what, "undos")) *got = hist_at;
