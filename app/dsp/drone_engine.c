@@ -115,6 +115,8 @@ float drone_echo_ms(uint32_t v) { return 20.0f * fm_exp2f((float)(DRONE_ECHO_AT(
 static const float FADE_S[DRONE_FADES] = {0.05f, 0.1f, 0.2f, 0.4f, 0.7f, 1.3f, 2.5f, 5.0f, 10.0f, 20.0f, 40.0f, 60.0f};
 uint32_t drone_fade_at(uint32_t v, int out) { return v && v <= DRONE_FADES ? v - 1u : out ? 5u : 4u; }
 float drone_fade_s(uint32_t v, int out) { return FADE_S[drone_fade_at(v, out)]; }
+/* a setting on the way from one scene's to another's: x is how far, 0 .. 1 */
+static inline __attribute__((always_inline)) float between(int32_t a, int32_t b, float x) { return (float)a + ((float)b - (float)a) * x; }
 static float tau_k(float seconds) { return 1.0f - fm_expf(-1.0f / (fm_maxf(seconds, 0.001f) * DRONE_CTL_HZ)); }
 void drone_set_release(drone_t *d, float seconds) { d->release_k = tau_k(seconds * 0.33f); }
 
@@ -234,7 +236,7 @@ static void control_gaps(drone_t *d)
 {
     drone_ctl_t *c = &d->ctl;
     const moves_t *a = &d->moves, *b = &d->other_moves, *m = c->blend > 0.5f ? b : a;
-    const float deep = ((float)a->gap + ((float)b->gap - (float)a->gap) * c->blend) * U7;
+    const float deep = between(a->gap, b->gap, c->blend) * U7;
     uint32_t i, k, n = 0, on = 0, down;
     float len, tau;
     c->dip += (deep - c->dip) * 0.05f;
@@ -334,10 +336,10 @@ static void control_cluster(drone_t *d, uint32_t n)
         c->lfo_v[n] += (v - c->lfo_v[n]) * 0.12f;           /* 16 ms: the corners don't click */
         lfo = c->lfo_v[n];
         v = c->master[7] * (127.0f / 64.0f) * U7;
-        to_morph = fm_minf(((float)p->morph + ((float)q->morph - (float)p->morph) * x) * v, 1.0f) * lfo;
-        to_pan = fm_minf(((float)p->pan + ((float)q->pan - (float)p->pan) * x) * v, 1.0f) * lfo;
-        to_level = fm_minf(((float)p->level + ((float)q->level - (float)p->level) * x) * v, 1.0f) * (0.5f - 0.5f * lfo);
-        to_pitch = fm_minf(((float)p->pitch + ((float)q->pitch - (float)p->pitch) * x) * v, 1.0f);
+        to_morph = fm_minf(between(p->morph, q->morph, x) * v, 1.0f) * lfo;
+        to_pan = fm_minf(between(p->pan, q->pan, x) * v, 1.0f) * lfo;
+        to_level = fm_minf(between(p->level, q->level, x) * v, 1.0f) * (0.5f - 0.5f * lfo);
+        to_pitch = fm_minf(between(p->pitch, q->pitch, x) * v, 1.0f);
         bend += to_pitch * to_pitch * lfo * (2.0f / 12.0f);
     }
 
@@ -360,7 +362,7 @@ static void control_cluster(drone_t *d, uint32_t n)
             c->gate[n] += (gate - c->gate[n]) * (z * (1.0f - 0.5f * z));
     }
     if (c->lead_was == n + 1u) {                            /* and its pitch: a key's note, and home again afterwards */
-        const float root = ((float)a->root_ct + ((float)b->root_ct - (float)a->root_ct) * x) * (1.0f / 1200.0f);
+        const float root = between(a->root_ct, b->root_ct, x) * (1.0f / 1200.0f);
         if (d->lead != n + 1u) {
             c->lead_at -= c->lead_at * 0.05f;
             if (fm_fabsf(c->lead_at) < 0.0002f)
@@ -409,14 +411,14 @@ static void control_cluster(drone_t *d, uint32_t n)
     sw = c->swell[n];
 
     /* wave morph and cross-FM */
-    m = (float)a->morph + ((float)b->morph - (float)a->morph) * x;
+    m = between(a->morph, b->morph, x);
     c->morph[n] += (m * U7 - c->morph[n]) * k;
     m = fm_clampf(c->morph[n] + to_morph, 0.0f, 1.0f);
-    pm = ((float)a->xfm + ((float)b->xfm - (float)a->xfm) * x) * U7;
+    pm = between(a->xfm, b->xfm, x) * U7;
     c->pm[n] += (pm * pm - c->pm[n]) * k;
     pm = c->pm[n] + 0.6f * c->punch[PUNCH_XFM] + (d->touch_dest == TOUCH_XFM ? 0.6f * sw : 0.0f);
     c->out->cluster[n].morph = (int16_t)(m * 32767.0f);
-    v = ((float)a->ring + ((float)b->ring - (float)a->ring) * x) * U7;
+    v = between(a->ring, b->ring, x) * U7;
     c->ring[n] += (v - c->ring[n]) * k;
     c->out->cluster[n].ring = (int16_t)(c->ring[n] * 32767.0f);
     c->out->cluster[n].rsv = 0;
@@ -510,10 +512,10 @@ static void control_room(drone_t *d, master_target_t *t, float k)
     drone_ctl_t *c = &d->ctl;
     const room_t *a = &d->room, *b = &d->other_room;
     const float to[4] = {
-        (float)a->mix + ((float)b->mix - (float)a->mix) * c->blend,
-        (float)DRONE_DECAY_AT(a->decay) + ((float)DRONE_DECAY_AT(b->decay) - (float)DRONE_DECAY_AT(a->decay)) * c->blend,
-        (float)a->shimmer + ((float)b->shimmer - (float)a->shimmer) * c->blend,
-        (float)DRONE_TONE_AT(a->tone) + ((float)DRONE_TONE_AT(b->tone) - (float)DRONE_TONE_AT(a->tone)) * c->blend};
+        between(a->mix, b->mix, c->blend),
+        between(DRONE_DECAY_AT(a->decay), DRONE_DECAY_AT(b->decay), c->blend),
+        between(a->shimmer, b->shimmer, c->blend),
+        between(DRONE_TONE_AT(a->tone), DRONE_TONE_AT(b->tone), c->blend)};
     float s, g, sum = 0.0f;
     uint32_t i;
     for (i = 0; i < 4u; i++)
@@ -555,7 +557,7 @@ static void control_master(drone_t *d)
     if (c->blend < 0.001f && !d->blend)
         c->blend = 0.0f;
     for (i = 0; i < 8u; i++) {
-        v = (float)a[i] + ((float)b[i] - (float)a[i]) * c->blend;
+        v = between(a[i], b[i], c->blend);
         c->master[i] += (v * U7 - c->master[i]) * k;
     }
     {   /* the sweep: each place it goes to at a speed of its own, so they never fall into step */
@@ -570,12 +572,12 @@ static void control_master(drone_t *d)
                 c->sweep_r[i] = rnd(c);
             v = wave_at(w->shape, (float)(c->sweep[i] >> 8) * (1.0f / 16777216.0f), c->sweep_r[i]);
             c->sweep_v[i] += (v - c->sweep_v[i]) * 0.08f;
-            reach[i] = (i < 3u ? c->run_v[i] * 0.5f : 0.0f) + fm_minf(((float)m->to[i] + ((float)o->to[i] - (float)m->to[i]) * c->blend) * all, 1.0f) * 0.5f * c->sweep_v[i];
+            reach[i] = (i < 3u ? c->run_v[i] * 0.5f : 0.0f) + fm_minf(between(m->to[i], o->to[i], c->blend) * all, 1.0f) * 0.5f * c->sweep_v[i];
         }
     }
     for (i = 0; i < 2u; i++) {
         const uint8_t *e = &d->extra.chorus, *o = &d->other_extra.chorus;
-        v = (float)e[i] + ((float)o[i] - (float)e[i]) * c->blend;
+        v = between(e[i], o[i], c->blend);
         c->extra[i] += (v * U7 - c->extra[i]) * k;
     }
     control_room(d, t, k);

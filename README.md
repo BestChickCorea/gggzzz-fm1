@@ -31,6 +31,7 @@ Clone it with `--recursive`: fm1-base is a submodule.
 | `app/remote.inc`, `web/control/` | Every control over USB: the FM-1's side, and the installer page's Controls tab |
 | `tools/gggzzz-mcp/` | The MCP server, for Claude and other assistants |
 | `app/app.c`, `app.h`, `fm1.toml` | The app on fm1-base: panel, screen, MIDI, storage, the two cores |
+| `app/controls.inc`, `scenes.inc`, `panel.inc`, `screen.inc` | app.c in parts: every control in one table; scenes and the note pages; keys, knobs and lights; the pictures |
 | `web/emulator.html`, `docs/guide.html`, `tools/` | The pages and what fills them in |
 | `base/` | fm1-base, a submodule, at the commit Subtract 101 uses |
 
