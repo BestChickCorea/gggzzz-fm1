@@ -1594,6 +1594,7 @@ expect strike1 127
 expect strike8 127
 expect hits1 1
 expect hits8 128
+expect on 255
 turn SELECT -8
 wait 200
 expect cluster 1

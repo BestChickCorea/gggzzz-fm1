@@ -16,7 +16,7 @@ gaps.* mutes the drones in turn: gaps.depth how deep, gaps.pattern in which orde
   strikes: `A strike makes a drone hit like a bell, a pluck or a pulse: up in a few milliseconds, then down over strike.decay (0.05 to 12 s, to silence).
 strike.amount: how much of the drone is the strike. 100%: silent between hits. 50%: a steady drone with an accent on it. 0%: off, a plain drone.
 strike.steps: which of eight steps it is hit on, as "X--X--X-" or "1 4 7". They follow clock.speed (or a MIDI clock). strike.loop: how many steps before it comes round, 1 to 8; strike.each_lasts slows it. Give each drone its own loop (5, 7, 8) and the pattern takes minutes to repeat: a music box.
-Only drones that are on are hit by the clock. strike_drones hits any of them once, on or not, if its strike.amount is over 0. play_solo on a struck drone plays each note as a strike: melodies on bells.
+The first time a drone's strike.amount goes up from 0 it is switched on, with one hit on the step of its own number. Only drones that are on are hit by the clock. strike_drones hits any of them once, on or not, if its strike.amount is over 0. play_solo on a struck drone plays each note as a strike: melodies on bells.
 The fades don't touch strikes: switched off, a drone rings out. motion.to_level still works on top; leave it at 0% for clean hits.
 Bells: SINE waves, GAMELAN or OVERTONES table with spread 60%+, decay 2 to 6 s, high roots. Plucks: SAW or SUPER, decay 0.3 to 0.8 s. A heartbeat or pistons: a low drone, decay 0.2 to 0.5 s, buzz fold up. Long reverb behind all of them.`,
   tone: `filter.cutoff is the main dark or bright. filter.resonance peaks there. filter.vowel turns it into a voice.

@@ -769,8 +769,10 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_IN: m->fade_in = (uint8_t)(u + 1u); break;
     case P_OUT: m->fade_out = (uint8_t)(u + 1u); break;
     case P_STRIKE:                                          /* (none set yet: one after the other, so ALL at once is a music box) */
-        if (v && !s->depth[n] && !s->steps[n])
+        if (v && !s->depth[n] && !s->steps[n]) {            /* and on: it's to be heard */
             s->steps[n] = (uint8_t)(1u << n);
+            c->on = 1;
+        }
         s->depth[n] = u;
         break;
     case P_RING_OUT: s->decay[n] = u; break;
@@ -2702,7 +2704,7 @@ void app_frame(void)
 #include "remote.inc"
 
 #ifdef __wasm__
-__attribute__((export_name("gz_page"))) int gz_page(void) { return ui.saving ? -1 : ui.page; }     /* the emulator's: what the keys are now */
+__attribute__((used, visibility("default"))) int gz_page(void) { return ui.saving ? -1 : ui.page; }     /* the emulator's: what the keys are now */
 #endif
 int app_backup_playing(void) { return 0; }
 void app_backup_flush(void) { if (ui.set_at) settings_save(); }
