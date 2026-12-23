@@ -37,7 +37,7 @@
 #define DRONE_BLOCK_LOG2 7
 #define DRONE_SR 44117.647f                 /* the FM-1's real rate (24 MHz crystal, stock audio PLL) */
 #define DRONE_CTL_HZ 500.0f                 /* how often each cluster's targets are recomputed */
-#define DRONE_CPU1_PAIRS 3u                 /* pairs CPU1 renders; CPU0 has the rest and the effects */
+#define DRONE_CPU1_PAIRS 2u                 /* pairs CPU1 renders. Half: the effects wait for both cores, so the slower one counts */
 
 /* Wavetables: one cycle, 512 samples and a guard sample, int16, band-limited, one set per octave of pitch. */
 #define DRONE_TAB_LOG2 9

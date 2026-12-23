@@ -6,7 +6,7 @@ endorsed by M-VAVE. MPL-2.0.
 
 **Play it in your browser: https://bestchickcorea.github.io/gggzzz-fm1/**
 
-**Status: 0.21-dev, a development version. It runs on a real FM-1.**
+**Status: 0.22-dev, a development version. It runs on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
 browser. Back up your FM-1 before you install it; it's at your own risk.
@@ -43,7 +43,7 @@ whole sound, a setting). `LAYOUT` says where each page puts them. Add a control 
 
 | The document | Here | Why |
 | --- | --- | --- |
-| Core 1 owns the audio and the I2S DMA | The audio interrupt is on CPU0 and hands CPU1 three of the four cluster pairs each block; CPU0 does the last pair and the effects | fm1-base's second core is a polled worker with no interrupts. The rule's purpose holds: nothing in the render blocks, draws, writes flash or allocates |
+| Core 1 owns the audio and the I2S DMA | The audio interrupt is on CPU0 and hands CPU1 two of the four cluster pairs each block; CPU0 does the other two, waits, and does the effects | fm1-base's second core is a polled worker with no interrupts. The rule's purpose holds: nothing in the render blocks, draws, writes flash or allocates |
 | Two cores, always | Falls back to one core, giving up oscillators if it must | Some FM-1s' second core misreads RAM (fm1-base and the fm1-dev wiki) |
 | 44.1 kHz | Tuned for 44,117.647 Hz | The FM-1's measured rate |
 | Q8.24 phase, 512-sample table | Q8.24 with 256.0 = one cycle; the index is `phase >> 23` | 512 samples need 9 index bits. The accumulator still wraps once a cycle |
