@@ -1,7 +1,7 @@
 /* the Controls tab (web/control/panel.js), in the installer's colours */
 .tabs { max-width: 520px; margin: 0 auto; padding: 24px 16px 0; display: flex; gap: 8px; }
 .tabs button { background: none; color: var(--dim); border-radius: 0; padding: 8px 4px; margin-right: 16px; border-bottom: 3px solid transparent; }
-.tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
+.tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--yellow); }
 body.gz-on > main, body.gz-on > footer { display: none; }
 body.gz-on .tabs { max-width: 1240px; }
 .tabs + main { padding-top: 32px; }

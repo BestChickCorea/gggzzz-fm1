@@ -286,3 +286,24 @@ wait 60
 key 24 up
 wait 1500
 shot screen-strike.png
+# how it looks: large print, a knob being turned; HIVE
+tap HOME
+wait 100
+tap GLO
+wait 60
+turn ALGO 1
+wait 1700
+tap HOME
+wait 60
+turn K2 6
+wait 60
+shot screen-large.png
+wait 1700
+tap GLO
+wait 60
+turn ALGO -1
+turn PRESET 6
+wait 1200
+shot screen-hive.png
+turn PRESET -6
+wait 60

@@ -8,7 +8,7 @@ F="-O2 -ffp-contract=off -std=gnu99 -Wall -Wextra -Iapp/dsp -Ibase/include app/d
 cc $F tests/handoff_test.c -lpthread -o build/handoff && build/handoff
 cc $F tests/engine_test.c -lm -o build/engine && build/engine
 python3 base/tools/build.py app --host >build/host.log 2>&1 || { grep -E '^ *FAIL|error' build/host.log; echo "the host build or its panel tests failed: build/host.log"; exit 1; }
-out=$(app/build/host/hivegrind-fm1_host app/tests/basic.txt app/build/host/basic 2>&1 || true; app/build/host/hivegrind-fm1_host app/tests/quiet.txt app/build/host/basic 2>&1 || true)
+out=$(app/build/host/hivegrind-fm1_host app/tests/basic.txt app/build/host/basic 2>&1 || true; app/build/host/hivegrind-fm1_host app/tests/quiet.txt app/build/host/basic 2>&1 || true; app/build/host/hivegrind-fm1_host app/tests/looks.txt app/build/host/basic 2>&1 || true)
 echo "$out" | grep "^FAIL" && exit 1
 # the controls over USB and the MCP server, against the emulator's build of the firmware (./build.sh makes it)
 if command -v node >/dev/null 2>&1 && [ -f app/build/emu/app.wasm ]; then

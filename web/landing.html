@@ -10,47 +10,51 @@
 <meta property="og:image" content="https://bestchickcorea.github.io/hivegrind-fm1/img/screen.png">
 <!-- The site's front page. Source: web/landing.html; tools/make_pages.py puts the site together. -->
 <style>
-:root { color-scheme: dark; }
+/*HIVE*/
 * { box-sizing: border-box; }
-body { margin: 0; background: #0c0c0e; color: #ece9e2; font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 1040px; margin: 0 auto; padding: 48px 20px 40px; }
-.top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 48px; align-items: center; }
-h1 { font-size: clamp(56px, 11vw, 104px); line-height: .95; margin: 0 0 20px; letter-spacing: -.03em; color: #ffb347; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.in { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+.band { background: var(--yellow); color: var(--black); padding: 48px 0; }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 48px; align-items: center; }
+h1 { font-size: clamp(52px, 11vw, 112px); font-weight: 800; line-height: .92; margin: 0 0 20px; letter-spacing: -.04em; }
 h2 { font-size: 22px; margin: 0 0 8px; }
-p { margin: 0 0 16px; max-width: 58ch; }
-a { color: #ffb347; }
-a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-img { display: block; width: 100%; height: auto; image-rendering: pixelated; border: 14px solid #1b1c20; border-radius: 18px; background: #000; }
-.go { display: inline-block; padding: 14px 22px; border-radius: 10px; background: #ffb347; color: #17120a; font-weight: 700; text-decoration: none; }
-.go:hover { background: #ffc874; }
-.keys { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; height: 14px; margin: 44px 0; }
-.keys i { border-radius: 4px; }
-.links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 32px 40px; }
-.links p { margin: 0; color: #c3c0ba; }
-.note { margin: 44px 0 0; padding: 16px 18px; border: 1px solid #6b4a1a; border-radius: 10px; background: #1e170c; max-width: none; }
-footer { margin-top: 36px; color: #a3a09a; font-size: 14px; }
-@media (max-width: 760px) { .top { grid-template-columns: minmax(0, 1fr); gap: 28px; } main { padding-top: 32px; } }
+p { margin: 0 0 16px; max-width: 54ch; }
+.band p { font-size: 19px; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.band :focus-visible { outline-color: #1f3fc0; }
+img { display: block; width: 100%; height: auto; image-rendering: pixelated; border: 14px solid var(--black); border-radius: 18px; background: #000; }
+.go { display: inline-block; padding: 14px 24px; border-radius: 10px; background: var(--black); color: var(--yellow); font-weight: 700; text-decoration: none; }
+.go:hover { background: #3a3518; }
+.keys { display: grid; grid-template-columns: repeat(8, 1fr); height: 14px; }
+.links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 32px 40px; margin: 44px 0; }
+.links p { margin: 0; color: var(--dim); }
+.note { margin: 0; padding: 14px 18px; border-left: 6px solid var(--yellow); background: var(--card); max-width: none; }
+footer { margin: 32px 0 40px; color: var(--dim); font-size: 14px; }
+@media (max-width: 760px) { .top { grid-template-columns: minmax(0, 1fr); gap: 28px; } .band { padding: 32px 0; } }
 </style>
 </head>
 <body>
 <main>
-<div class="top">
+<div class="band"><div class="in top">
 <div>
 <h1>Hivegrind FM1</h1>
 <p>A drone synth for the M-VAVE FM-1. Eight drones of six oscillators each, 48 in all. Tap one and it stays. Put a chord in all eight, bend it slowly, and let the shimmer reverb bloom.</p>
 <p><a class="go" href="emu/">Play it in your browser</a></p>
 </div>
 <img src="img/screen.png" width="240" height="240" alt="The Hivegrind FM1 screen: eight drones, the names of the notes sounding, and a keyboard with those keys filled in.">
-</div>
+</div></div>
 <div class="keys" aria-hidden="true"><i style="background:#ff6040"></i><i style="background:#ff9028"></i><i style="background:#ffc830"></i><i style="background:#b0e040"></i><i style="background:#40d890"></i><i style="background:#38c0f0"></i><i style="background:#7890ff"></i><i style="background:#d878f0"></i></div>
+<div class="in">
 <div class="links">
 <div><h2><a href="manual/">Read the guide</a></h2><p>Quick start, every page, chords, scenes and MIDI.</p></div>
 <div><h2><a href="install/">Install it on an FM-1</a></h2><p>Over USB, from Chrome or Edge on a computer.</p></div>
 <div><h2><a href="install/#controls">Control it from your computer</a></h2><p>Every control on one page, live over USB. Or <a href="claude/Hivegrind-FM1.mcpb">let Claude play it</a>.</p></div>
 <div><h2><a href="https://github.com/BestChickCorea/hivegrind-fm1">Get the source</a></h2><p>MPL-2.0, on fm1-base. Or <a href="firmware/{{PKG}}">download the firmware file</a>.</p></div>
 </div>
-<p class="note"><b>Version {{VERSION}} is a development version.</b> It runs on a real FM-1, but back yours up before you install it. It’s at your own risk.</p>
+<p class="note"><b>Version {{VERSION}} is an early release.</b> It runs on a real FM-1, but back yours up before you install it. It’s at your own risk.</p>
 <footer>Hivegrind FM1 is unofficial firmware, not made or endorsed by M-VAVE.</footer>
+</div>
 </main>
 </body>
 </html>

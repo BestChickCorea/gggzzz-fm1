@@ -1,11 +1,31 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The screen: each page's picture. Part of app.c (its order there matters), main loop only. */
 /* ---- the screen: a title (0-29), the picture (30-149), the scope (150-181), the knobs (182-239) ---- */
-#define C_QUIET RGB(122, 122, 132)               /* there, but not what you're looking at: still 3:1 on a card */
-static uint16_t shade(uint16_t c, uint32_t q)    /* c at q / 16 */
+/* Large print (SETUP > PRINT): the small print grows as far as its place lets it, a knob's card gives up its last line
+ * for a bigger value, and the control being turned fills the picture (draw_large). M and L have capitals only */
+static int capitals(const char *s)
 {
-    uint32_t r = (c >> 11) * q >> 4, g = (c >> 5 & 63u) * q >> 4, b = (c & 31u) * q >> 4;
-    return (uint16_t)(r << 11 | g << 5 | b);
+    while (*s && (uint8_t)*s < 96u)
+        s++;
+    return !*s;
+}
+static const felucca_font_t *face(const char *s, int32_t w, int big)      /* the largest that fits: big, from L down; else from B */
+{
+    if (big && capitals(s)) {
+        if (big > 1 && text_w(&FONT_L, s) <= w)
+            return &FONT_L;
+        if (text_w(&FONT_M, s) <= w)
+            return &FONT_M;
+    }
+    if (text_w(&FONT_B, s) <= w)
+        return &FONT_B;
+    return text_w(&FONT_XS, s) <= w ? &FONT_XS : &FONT_T;
+}
+/* small print, in a place w wide that is centred on y + 6; mid: in the middle of it */
+static int32_t small(int32_t x, int32_t y, int32_t w, int mid, const char *s, uint16_t c)
+{
+    const felucca_font_t *f = set.large ? face(s, w, 0) : &FONT_T;
+    return cv_text(mid ? x + (w - text_w(f, s)) / 2 : x, y + 6 - f->h / 2, f, s, c);
 }
 
 static const char *const SHORT[DRONE_PUNCHES] = {"XFM", "RING", "SUB1", "SUB2", "SWRM", "FILT", "FRZ", "SPIN", "SAG", "MUT", "STOP"};
@@ -40,11 +60,12 @@ static void draw_title(void)
 {
     char t[40], *p;
     int32_t left = 0, w;
+    const felucca_font_t *f;
     const int marked = !ui.saving && (ui.page == PG_ZOOM || ui.page == PG_CHORD || ui.page == PG_SOLO || ui.page == PG_PROG || scale_page());
     cv_begin(240, 30, C_BLACK);
     if (ui.msg_until || ui.hot) {
-        cv_text(6, 1, &FONT_T, ui.msg_until ? ui.msg[0] : "EFFECT", C_GRAY);
-        left = cv_text(6, 13, &FONT_B, ui.msg_until ? ui.msg[1] : PUNCH[ui.hot - 1u], ui.msg_until ? C_WHITE : C_HI);
+        small(6, 1, 150, 0, ui.msg_until ? ui.msg[0] : "EFFECT", C_GRAY);
+        left = cv_text(6, set.large ? 15 : 13, &FONT_B, ui.msg_until ? ui.msg[1] : PUNCH[ui.hot - 1u], ui.msg_until ? C_WHITE : C_HI);
     } else {
         p = put(t, ui.saving ? "SAVE AS" : PAGE[ui.page]);
         if (ui.saving) {
@@ -96,11 +117,12 @@ static void draw_title(void)
         if (ui.dirty)
             put(p, "*");
     }
-    w = text_w(&FONT_T, t);
+    f = set.large ? face(t, 226 - left, 0) : &FONT_T;
+    w = text_w(f, t);
     if (234 - w > left + 6) {
         if (marked)
-            cv_rect(230 - w, 1, w + 8, 13, C_HI);
-        cv_text(234 - w, marked ? 1 : 3, &FONT_T, t, marked ? C_BLACK : C_GRAY);
+            cv_rect(230 - w, 0, w + 8, f->h + 1, C_HI);
+        cv_text(234 - w, marked ? 1 : set.large ? 0 : 3, f, t, marked ? C_INK : C_GRAY);
     }
     status_text(t);
     if (eng.shed)
@@ -113,8 +135,9 @@ static void draw_title(void)
         w = 1;
     } else
         w = 0;
-    if (234 - text_w(&FONT_T, t) > left + 6)
-        cv_text(234 - text_w(&FONT_T, t), 16, &FONT_T, t, w && !eng.shed ? C_DIM : C_HI);
+    f = set.large && f->h < 16u ? face(t, 226 - left, 0) : &FONT_T;     /* (both lines large don't fit) */
+    if (234 - text_w(f, t) > left + 6)
+        cv_text(234 - text_w(f, t), set.large ? 29 - f->h : 16, f, t, w && !eng.shed ? C_QUIET : C_HI);
     cv_blit(0, 0);
 }
 
@@ -171,7 +194,7 @@ static void draw_keyboard(void)
         cv_rect(x, 0, 28, 13, shade(HUE[n], eng.edit[n].on ? 5 : 2));
         cv_rect(x, 13 - h, 28, h, HUE[n]);
         put_n(t, (int32_t)n + 1);
-        cv_text(x + 12, 1, &FONT_T, t, h > 8 ? C_BLACK : eng.edit[n].on ? HUE[n] : C_GRAY);
+        cv_text(x + 12, 1, &FONT_T, t, h > 8 ? C_INK : eng.edit[n].on ? C_WHITE : C_GRAY);
         if (me)
             cv_rect(x, 14, 28, 2, C_WHITE);
         for (i = 0; i < DRONE_OSCS; i++) {
@@ -212,7 +235,7 @@ static void draw_keyboard(void)
             x = 8 + (int32_t)((i / 12u % 4u) * 7u + AT[in]) * 8 + (pass ? 5 : 0);
             if (pass)
                 cv_rect(x - 1, y, w + 2, h + 1, C_BLACK);
-            cv_rect(x, y, w, h, pass ? RGB(20, 20, 24) : RGB(58, 58, 66));
+            cv_rect(x, y, w, h, tint(pass ? 3 : 8));
             for (n = 0; n < DRONE_CLUSTERS; n++)
                 many += m >> n & 1u;
             if (mine)
@@ -227,7 +250,7 @@ static void draw_keyboard(void)
                     }
             if (!pass && !in) {                  /* each C has its octave's number */
                 put_n(t, (int32_t)(i / 12u));
-                cv_text(x + 1, y + h - 12, &FONT_T, t, m ? C_BLACK : C_GRAY);
+                cv_text(x + 1, y + h - 12, &FONT_T, t, m ? C_INK : C_GRAY);
             }
         }
     if (low)                                     /* off the ends */
@@ -393,11 +416,11 @@ static void draw_zoom(void)
         if (me)
             cv_rect(x, 0, 38, 3, HUE[ui.cl]);
         put_n(t, (int32_t)i + 1);
-        cv_text(x + 4, 5, &FONT_M, t, me ? C_WHITE : C_DIM);
+        cv_text(x + 4, 5, &FONT_M, t, me ? C_WHITE : C_QUIET);
         if (alone)
             cv_text(x + 16, 12, &FONT_T, "SOLO", C_WHITE);
         put_name(t, ct);                         /* the nearest note; the cents are on the knobs */
-        cv_text(x + 4, 30, &FONT_B, t, dim ? C_DIM : me ? C_WHITE : C_GRAY);
+        cv_text(x + 4, 30, &FONT_B, t, dim ? C_QUIET : me ? C_WHITE : C_GRAY);
         for (j = 0, last = 0; j <= 30; j++) {    /* one cycle and a bit */
             const uint32_t at = (uint32_t)j * 21u & 511u;
             y = 59 - (a[at] + (((b[at] - a[at]) * (int32_t)c->morph) >> 7)) / 2700;
@@ -431,7 +454,7 @@ static void draw_motion(void)
         if (me)
             cv_rect(x, 0, 28, 3, HUE[i]);
         put_n(t, (int32_t)i + 1);
-        cv_text(x + 3, 5, &FONT_B, t, me ? C_WHITE : eng.edit[i].on ? hue : C_DIM);
+        cv_text(x + 3, 5, &FONT_B, t, me ? C_WHITE : eng.edit[i].on ? hue : C_QUIET);
         for (q = 0; q <= 22; q++) {              /* one turn */
             y = m->shape == SHAPE_TRI ? (q < 6 ? q * 2 : q < 17 ? 22 - q * 2 : q * 2 - 44)
               : m->shape == SHAPE_RAMP ? q - 11 : m->shape == SHAPE_SQUARE ? (q < 11 ? 10 : -10)
@@ -526,7 +549,7 @@ static void draw_fades(void)
         if (me)
             cv_rect(x, 0, 28, 3, HUE[i]);
         put_n(t, (int32_t)i + 1);
-        cv_text(x + 3, 5, &FONT_B, t, me ? C_WHITE : eng.edit[i].on ? hue : C_DIM);
+        cv_text(x + 3, 5, &FONT_B, t, me ? C_WHITE : eng.edit[i].on ? hue : C_QUIET);
         cv_line(x + 2, 44, top, 26, hue);
         cv_line(top, 26, top + 2, 26, hue);
         cv_line(top + 2, 26, top + 3 + out, 44, hue);
@@ -557,7 +580,7 @@ static void draw_gaps(void)
         const int32_t y = 1 + (int32_t)i * 15;
         char t[4];
         put_n(t, (int32_t)i + 1);
-        cv_text(3, y, &FONT_T, t, eng.edit[i].on ? HUE[i] : C_DIM);
+        cv_text(3, y, &FONT_T, t, eng.edit[i].on ? HUE[i] : C_QUIET);
         for (s = 0; s < 8u; s++) {
             const int32_t x = 16 + (int32_t)s * 28;
             const int here = first + s == eng.ctl.step;
@@ -584,7 +607,7 @@ static void draw_gaps(void)
 /* RUNNER: a lane's eight steps, up or down from where the knob is set; the one playing is bright. Under them, the other lanes, small */
 static void draw_run(void)
 {
-    static const uint16_t LH[DRONE_LANES] = {RGB(255, 170, 40), RGB(90, 200, 255), RGB(255, 100, 80), RGB(150, 230, 90)};
+    static const uint16_t LH[DRONE_LANES] = {RGB(255, 170, 40), RGB(90, 200, 255), RGB(255, 120, 100), RGB(150, 230, 90)};
     uint32_t i, k;
     const uint32_t steps = DRONE_STEPS_AT(eng.moves.steps);
     char t[8];
@@ -592,7 +615,7 @@ static void draw_run(void)
     for (i = 0; i < 8u; i++) {
         const int32_t x = 2 + (int32_t)i * 30, v = eng.moves.lane[ui.lane][i], h = v * 38 / (ui.lane == LANE_PITCH ? DRONE_LANE_NOTES : 64);
         const int in = i < steps, me = in && (ui.step_all || i == ui.step), now = i == eng.ctl.run;
-        cv_rect(x, 0, 26, 82, me ? RGB(52, 52, 62) : in ? C_LINE : C_BLACK);
+        cv_rect(x, 0, 26, 82, me ? tint(8) : in ? C_LINE : C_BLACK);
         if (in)
             cv_rect(x, h < 0 ? 41 : 41 - h, 26, h < 0 ? -h : h ? h : 1, now ? C_WHITE : LH[ui.lane]);
         cv_rect(x, 41, 26, 1, in ? C_GRAY : C_LINE);
@@ -624,9 +647,9 @@ static void draw_strike(void)
         const uint32_t loop = DRONE_LOOP_AT(s->loop[n]);
         const int live = eng.edit[n].on && s->depth[n];
         if (me)
-            cv_rect(0, y, 240, 14, RGB(36, 36, 44));
+            cv_rect(0, y, 240, 14, tint(5));
         put_n(t, (int32_t)n + 1);
-        cv_text(3, y + 1, &FONT_T, t, me ? C_WHITE : live ? C_GRAY : C_DIM);
+        cv_text(3, y + 1, &FONT_T, t, me ? C_WHITE : live ? C_GRAY : C_QUIET);
         cv_rect(16, y + 5, 26, 4, C_LINE);
         cv_rect(16, y + 5, (int32_t)(eng.ctl.env[n] * eng.ctl.dep[n] * 26.0f + 0.5f), 4, HUE[n]);
         for (i = 0; i < 8u; i++) {
@@ -653,15 +676,15 @@ static void draw_prog(void)
         const int32_t x = 1 + (int32_t)(i & 3u) * 60, y = i > 3u ? 61 : 0;
         const int in = i < p->steps, now = in && i == eng.ctl.prog_at, me = i == ui.pstep || (ui.pstep_all && in);
         const int32_t root = drone_snap(&eng, p->root[i]);
-        cv_rect(x, y, 57, 57, now ? C_AMB : in ? C_LINE : RGB(14, 14, 17));
+        cv_rect(x, y, 57, 57, now ? C_AMB : in ? C_LINE : tint(2));
         put_n(t, (int32_t)i + 1);
-        cv_text(x + 4, y + 2, &FONT_T, t, now ? C_BLACK : in ? C_GRAY : C_DIM);
+        cv_text(x + 4, y + 2, &FONT_T, t, now ? C_INK : in ? C_GRAY : C_QUIET);
         if (in) {
             const char *name = drone_chord_name_at(&eng, root, p->chord[i]);
             put_name(t, root * 100);
             t[t[1] == '#' ? 2 : 1] = 0;
-            cv_text(x + 16, y + 10, &FONT_M, t, now ? C_BLACK : C_WHITE);
-            cv_text(x + 4, y + 38, &FONT_T, name, now ? C_BLACK : C_HI);
+            cv_text(x + 16, y + 10, &FONT_M, t, now ? C_INK : C_WHITE);
+            cv_text(x + 4, y + 38, &FONT_T, name, now ? C_INK : C_HI);
             if (now && !eng.prog_hold)
                 cv_rect(x, y + 52, 1 + (int32_t)(((float)(eng.ctl.step & ((1u << e) - 1u)) + eng.ctl.beat) * 56.0f / (float)(1u << e)), 3, C_BLACK);
         } else if (i == p->steps)
@@ -689,10 +712,10 @@ static void draw_scale(void)
                 continue;
             if (pass)
                 cv_rect(x - 2, 0, w + 4, h + 2, C_BLACK);
-            cv_rect(x, 0, w, h, in ? home ? C_WHITE : set.scale ? C_AMB : RGB(120, 92, 40) : pass ? RGB(24, 24, 30) : RGB(48, 48, 56));
+            cv_rect(x, 0, w, h, in ? home ? C_WHITE : set.scale ? C_AMB : shade(C_AMB, 9) : tint(pass ? 3 : 7));
             put_name(t, (int32_t)i * 100);
             t[t[1] == '#' ? 2 : 1] = 0;
-            cv_text(x + (w - text_w(&FONT_B, t)) / 2, h - 20, &FONT_B, t, in ? C_BLACK : C_GRAY);
+            cv_text(x + (w - text_w(&FONT_B, t)) / 2, h - 20, &FONT_B, t, in ? C_INK : C_GRAY);
         }
     cv_blit(0, 30);
 }
@@ -709,17 +732,17 @@ static void draw_save(void)
         t[0] = ui.name[i] ? ui.name[i] : ' ';
         t[1] = 0;
         cv_rect(x, 2, 19, 28, here ? C_HI : C_LINE);
-        cv_text(x + (19 - text_w(&FONT_M, t)) / 2, 4, &FONT_M, t, here ? C_BLACK : C_WHITE);
+        cv_text(x + (19 - text_w(&FONT_M, t)) / 2, 4, &FONT_M, t, here ? C_INK : C_WHITE);
         x += 21;
     }
     for (i = 0; i < DRONE_SCENES; i++) {
         const int32_t y = 38 + (int32_t)(i % 4u) * 20;
         x = 4 + (int32_t)(i / 4u) * 118;
-        cv_rect(x, y, 115, 18, i == ui.scene ? shade(C_AMB, 7) : C_LINE);
+        cv_rect(x, y, 115, 18, i == ui.scene ? shade(C_AMB, 5) : C_LINE);
         if (ui.save_key == i + 1u)
-            cv_rect(x, y, clamp((int32_t)(plat_ms() - ui.save_at) * 115 / (int32_t)SAVE_HOLD, 0, 115), 18, C_HI);
+            cv_rect(x, y, clamp((int32_t)(plat_ms() - ui.save_at) * 115 / (int32_t)SAVE_HOLD, 0, 115), 18, shade(C_AMB, 8));
         scene_name(t, i);
-        cv_text(x + 5, y + 3, &FONT_T, t, ui.save_key == i + 1u ? C_BLACK : i == ui.scene ? C_WHITE : C_GRAY);
+        small(x + 5, y + 3, 107, 0, t, ui.save_key == i + 1u || i == ui.scene ? C_WHITE : C_GRAY);
     }
     cv_blit(0, 30);
 }
@@ -734,7 +757,7 @@ static void draw_perform(uint32_t half)          /* the key map: what each key d
             const int32_t x = 3 + (int32_t)(i % 6u) * 39 + (i >= 6u ? 20 : 0), y = i < 6u ? 2 : 31, on = eng.punch[i] != 0;
             const int stays = ui.punch_on >> i & 1;
             cv_rect(x, y, 37, 26, on ? C_HI : C_LINE);
-            cv_text(x + (37 - text_w(&FONT_T, SHORT[i])) / 2, y + 7, &FONT_T, SHORT[i], on ? C_BLACK : C_GRAY);
+            small(x + 1, y + 7, 35, 1, SHORT[i], on ? C_INK : C_GRAY);
             if (stays)
                 cv_rect(x + 3, y + 21, 31, 3, C_BLACK);     /* latched: underlined */
         }
@@ -746,11 +769,11 @@ static void draw_perform(uint32_t half)          /* the key map: what each key d
         cv_rect(x, 2, 27, 28, eng.edit[i].on ? shade(HUE[i], 8) : C_LINE);
         cv_rect(x, 30 - h, 27, h, HUE[i]);
         put_n(t, (int32_t)i + 1);
-        cv_text(x + 10, 9, &FONT_T, t, C_WHITE);
+        small(x, 10, 27, 1, t, C_WHITE);
         cv_rect(x, 33, 27, 24, i == ui.scene || i + 1u == ui.blended ? C_HI : C_LINE);
         put(t, "S");
         put_n(t + 1, (int32_t)i + 1);
-        cv_text(x + 7, 38, &FONT_T, t, i == ui.scene || i + 1u == ui.blended ? C_BLACK : C_GRAY);
+        small(x, 39, 27, 1, t, i == ui.scene || i + 1u == ui.blended ? C_INK : C_GRAY);
     }
     cv_blit(0, 90);
 }
@@ -759,6 +782,24 @@ static void draw_scope(void)
 {
     int32_t i, at = 0, y, last;
     cv_begin(240, 32, C_BLACK);
+    if (set.large) {                             /* no scope: its place goes to the print */
+        for (i = 0; i < 2; i++) {
+            const uint32_t id = param_at(4u + (uint32_t)i, ui.second);
+            const int32_t x = 3 + i * 119;
+            knob_t kn;
+            if (ui.saving) {
+                cv_text(6, i * 16, &FONT_B, i ? "SAVE BUTTON: CANCEL" : "HOLD A KEY TO SAVE THERE", C_GRAY);
+                continue;
+            }
+            if (id == P_NONE)
+                continue;
+            param_show(id, &kn);
+            cv_text(x, 0, face(kn.name, 114, 0), kn.name, C_GRAY);
+            cv_text(x, 16, face(kn.val, 114, 0), kn.val, ui.knob_hot == 5 + i ? C_WHITE : C_HI);
+        }
+        cv_blit(0, 150);
+        return;
+    }
     if (ui.saving)
         cv_text(6, 1, &FONT_T, "HOLD A SCENE KEY TO WRITE OVER IT   SAVE: CANCEL", C_GRAY);
     else
@@ -827,6 +868,19 @@ static void draw_knobs(void)
         cv_rect(x, 0, 57, 57, C_LINE);
         if (second)
             cv_rect(x, 0, 57, 2, C_AMB);
+        if (set.large) {
+            const int about = kn.mixed && PARAM[id].reads < R_LIST;
+            cv_text(x + 3, 3, text_w(&FONT_XS, kn.name) <= 53 ? &FONT_XS : &FONT_T, kn.name, C_GRAY);
+            f = face(kn.val, about ? 43 : 53, 1);
+            if (about)
+                cv_text(x + 2, 22, &FONT_B, "~", C_GRAY);
+            cv_text(x + 3 + (about ? 9 : 0), 32 - f->h / 2, f, kn.val, hot ? C_WHITE : C_HI);
+            if (kn.frac != 255u) {
+                cv_rect(x + 4, 48, 49, 5, C_DIM);
+                cv_rect(x + 4, 48, (int32_t)kn.frac * 49 / 127, 5, hot ? C_WHITE : C_AMB);
+            }
+            continue;
+        }
         cv_text(x + 4, 3, &FONT_T, kn.name, C_GRAY);
         {
             const int about = kn.mixed && PARAM[id].reads < R_LIST;
@@ -845,4 +899,37 @@ static void draw_knobs(void)
             cv_text(x + 4, 44, &FONT_T, PARAM[other].name, C_QUIET);
     }
     cv_blit(0, 182);
+}
+
+/* the control being turned, over the picture: its value at twice the largest face where that fits */
+static void draw_large(void)
+{
+    const uint32_t id = param_at(ui.knob_hot - 1u, ui.second);
+    const int32_t top = 32;
+    const felucca_font_t *f;
+    knob_t kn;
+    int32_t w, x, y;
+    param_show(id, &kn);
+    cv_begin(240, 120, C_BLACK);
+    f = face(kn.val, 228, 2);
+    w = text_w(f, kn.val);
+    if (w <= 114) {                              /* drawn at the top, then doubled into its place, the last pixel first */
+        cv_text(0, 0, f, kn.val, C_WHITE);
+        for (y = f->h - 1; y >= 0; y--)
+            for (x = w - 1; x >= 0; x--) {
+                const uint16_t c = cv_px[y * 240 + x];
+                uint16_t *to = &cv_px[(top + y * 2) * 240 + 6 + x * 2];
+                to[0] = to[1] = to[240] = to[241] = c;
+            }
+        cv_rect(0, 0, 240, top, C_BLACK);
+    } else
+        cv_text(6, top + 32 - f->h / 2, f, kn.val, C_WHITE);
+    x = cv_text(6, 3, face(kn.name, 150, 1), kn.name, C_HI);
+    if (kn.mixed && PARAM[id].reads < R_LIST)
+        cv_text(x + 8, 8, &FONT_B, "ABOUT", C_GRAY);
+    if (kn.frac != 255u) {
+        cv_rect(6, 104, 228, 12, C_DIM);
+        cv_rect(6, 104, (int32_t)kn.frac * 228 / 127, 12, C_AMB);
+    }
+    cv_blit(0, 30);
 }

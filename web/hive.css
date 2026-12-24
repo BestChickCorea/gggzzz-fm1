@@ -1,0 +1,12 @@
+  /* Hivegrind FM1's colors, for all its pages: a bee's (yellow and black, the stripes, and the blue it sees best).
+     tools/make_*.py put this in place of the HIVE mark. The FM-1's own HIVE scheme (app/themes.inc) goes with it. */
+  :root { color-scheme: light dark; --yellow: #ffd414; --black: #17150a;
+    --page: #fffdf0; --card: #fff4bd; --ink: #17150a; --dim: #575231; --line: #ded490; --accent: #1f3fc0; --code: #f8eeb6;
+    --go: #17150a; --on-go: #ffd414; --bad: #a81c12; --focus: #1f3fc0; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --page: #12110a; --card: #211f11; --ink: #f7f2da; --dim: #bdb58c; --line: #3d391f; --accent: #a9bfff; --code: #2c2914;
+    --go: #ffd414; --on-go: #17150a; --bad: #ff8f78; --focus: #a9bfff; } }
+  :root[data-theme="dark"] {
+    --page: #12110a; --card: #211f11; --ink: #f7f2da; --dim: #bdb58c; --line: #3d391f; --accent: #a9bfff; --code: #2c2914;
+    --go: #ffd414; --on-go: #17150a; --bad: #ff8f78; --focus: #a9bfff; }
+  body::before { content: ""; display: block; height: 14px; background: repeating-linear-gradient(135deg, var(--yellow) 0 18px, var(--black) 18px 36px); }

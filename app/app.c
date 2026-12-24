@@ -80,8 +80,9 @@ typedef struct {
     uint8_t glide;                               /* its glide: 1 + an index into TIMES; 0 = 0.5 s */
     uint8_t so_glide, so_release, so_duck;       /* the SOLO page: 0 none .. 127; 1 + an index into TIMES, 0 = 0.5 s; how far the others go down */
     int8_t so_octave;
-    uint8_t scale, key, free_chords, rsv;        /* the SCALE page: an index into SCALES; 0 .. 11, C .. B; chords as they are, or kept to it */
-    uint16_t custom, rsv2;                       /* the scale made on the keys: a bit for each semitone over the key */
+    uint8_t scale, key, free_chords, theme;       /* the SCALE page: an index into SCALES; 0 .. 11, C .. B; chords as they are, or kept to it */
+    uint16_t custom;                             /* the scale made on the keys: a bit for each semitone over the key */
+    uint8_t large, rsv;                          /* large print. (theme and large were spare to 0.26, and 0) */
 } settings_t;
 #define SET_SIZE_14 16u                          /* to 0.15: without SOLO's; 0.16: without SCALE's */
 #define SET_SIZE_16 20u
@@ -89,13 +90,15 @@ static settings_t set;
 static drone_scene_t scenes[DRONE_SCENES];
 static prog_t progs[DRONE_SCENES];               /* and each one's progression, an object of its own: the scenes' is full */
 
+#include "themes.inc"
+
 static const uint16_t TIMES[] = {1, 2, 5, 10, 20, 30, 40, 60, 80, 100, 120, 150};     /* tenths of a second */
 #define NTIMES ((int32_t)(sizeof TIMES / sizeof TIMES[0]))
 static float secs(uint32_t i) { return (float)TIMES[i % (uint32_t)NTIMES] * 0.1f; }
 
 static void settings_defaults(void)
 {
-    static const settings_t D = {SET_MAGIC, 1, 0, 5, 3, TOUCH_VOLUME, MIDI_TRANSPOSE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    static const settings_t D = {SET_MAGIC, 1, 0, 5, 3, TOUCH_VOLUME, MIDI_TRANSPOSE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     set = D;
 }
 
@@ -120,6 +123,7 @@ static void scale_apply(void)
 
 static void settings_apply(void)
 {
+    theme_apply();
     scale_apply();
     eng.touch_dest = set.touch_dest;
     eng.midi_mode = set.midi_mode;
@@ -144,6 +148,9 @@ static void storage_load(void)
         || set.midi_mode >= MIDI_MODES || set.midi_ch > 16u || set.octave < -2 || set.octave > 2 || set.tune < -50
         || set.tune > 50 || set.chord >= DRONE_CHORDS || (set.chord_how & 3u) >= DRONE_VOICINGS || set.chord_how > 63u || set.glide > NTIMES)
         settings_defaults();
+    if (set.theme >= NTHEMES)                    /* (how it looks is no reason to lose the rest) */
+        set.theme = 0;
+    set.large = set.large != 0;
     n = plat_store_load(OBJ_SCENES, scenes, sizeof scenes);
     if (n == (int)(DRONE_SCENES * DRONE_SCENE_V1_SIZE) || n == (int)(DRONE_SCENES * DRONE_SCENE_V2_SIZE)) {    /* 0.1's and 0.2's, or to 0.13: spread out in place, the last first */
         static uint8_t one[DRONE_SCENE_V2_SIZE];
@@ -224,8 +231,8 @@ static const char *const PUNCH[DRONE_PUNCHES] = {"X-FM SURGE", "RING CRUSH", "SU
     "FILTER SWELL", "GRAIN FREEZE", "STEREO SPIN", "TAPE SAG", "MUTATE", "PANIC"};
 static const char *const MODES[MIDI_MODES] = {"TRANSPOSE", "POLY LATCH", "GATED PAD"};
 static const char *const DESTS[TOUCH_DESTS] = {"VOLUME", "FOLD", "X-FM"};
-static const uint16_t HUE[DRONE_CLUSTERS] = {RGB(255, 96, 64), RGB(255, 144, 40), RGB(255, 200, 48), RGB(176, 224, 64),
-    RGB(64, 216, 144), RGB(56, 192, 240), RGB(120, 144, 255), RGB(216, 120, 240)};
+static const uint16_t HUE[DRONE_CLUSTERS] = {RGB(255, 112, 84), RGB(255, 144, 40), RGB(255, 200, 48), RGB(176, 224, 64),
+    RGB(64, 216, 144), RGB(56, 192, 240), RGB(140, 162, 255), RGB(224, 136, 245)};
 
 static char *put(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
 static char *put_n(char *p, int32_t v)
@@ -294,7 +301,7 @@ void app_say(const char *a, const char *b)
 
 void app_ui_init(void)
 {
-    palette_set(1);                              /* amber */
+    theme_apply();
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.scene = set.scene;
     ui.chord_note = -128;
@@ -311,7 +318,7 @@ void app_frame(void)
     lights();
     if (ui.msg_until && (int32_t)(now - ui.msg_until) >= 0)
         ui.msg_until = 0, ui.redraw = 1;
-    if (ui.knob_hot && now - ui.held_at > 900u)
+    if (ui.knob_hot && now - ui.held_at > (set.large ? 1500u : 900u))
         ui.knob_hot = 0, ui.redraw = 1;
     if (eng.prog_hold && !(ui.keys & ui.pick_keys) && now - ui.prog_ms > 1500u)
         eng.prog_hold = 0;                       /* (nothing has been touched for a while: on it goes) */
@@ -340,6 +347,8 @@ void app_frame(void)
             draw_knobs();
         if (ui.saving) {
             draw_save();
+        } else if (set.large && ui.knob_hot) {
+            draw_large();                        /* (only the picture: what the keys and knobs do stays as it was) */
         } else if (ui.page == PG_FADE) {
             if (ui.second)
                 draw_gaps();
@@ -409,6 +418,12 @@ int app_expect(const char *what, int *got)
         drone_scene_capture(&eng, &kept);
         kept_prog = eng.prog;
         *got = 1;
+    } else if (!strcmp(what, "colors_ok")) {     /* every scheme's contrast (themes.inc) */
+        *got = themes_ok(HUE, DRONE_CLUSTERS);
+    } else if (!strcmp(what, "color")) {
+        *got = set.theme;
+    } else if (!strcmp(what, "large")) {
+        *got = set.large;
     } else if (!strcmp(what, "back")) {
         for (i = 0; i < DRONE_CLUSTERS; i++)     /* (what sounds goes on) */
             kept.cluster[i].on = eng.edit[i].on;

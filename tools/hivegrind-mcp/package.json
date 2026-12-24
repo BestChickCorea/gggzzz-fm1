@@ -1,6 +1,6 @@
 {
   "name": "hivegrind-mcp",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "An MCP server for an M-VAVE FM-1 running Hivegrind FM1: an assistant reads, plays and changes the drones by name, live over USB MIDI.",
   "license": "MPL-2.0",
   "type": "module",

@@ -21,7 +21,7 @@ commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"]
 dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "app"], capture_output=True, text=True).stdout.strip()
 day = datetime.date.today().strftime("%-d %b %Y")
 build = f"Firmware {version} ({commit}{'+' if dirty else ''}), built {day}."
-page = (root / "web/emulator.html").read_text()
+page = (root / "web/emulator.html").read_text().replace("/*HIVE*/", (root / "web/hive.css").read_text())
 page = page.replace('href="Hivegrind FM1 Guide.html"', f'href="{guide}"')
 page = page.replace("{{WASM_B64}}", base64.b64encode(wasm).decode()).replace("{{BUILD}}", build)
 page = page.replace('<span id="hash"></span>', f'<span id="hash">app.wasm SHA-256 {hashlib.sha256(wasm).hexdigest()[:16]}…</span>')

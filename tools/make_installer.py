@@ -151,6 +151,23 @@ def with_backup(html, bak):
     return one(html, "web/installer.html", "</body>", "<script>\n(() => {\n" + js + "\n})();\n</script>" + close + "</body>")
 
 
+HIVE_CSS = """
+  /* fm1-base's names for them, and what it draws with them */
+  :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg: var(--page); --fg: var(--ink); --on-accent: var(--page); }
+  h1 { font-size: 28px; font-weight: 800; line-height: 1.2; letter-spacing: -.02em; display: table; padding: 4px 14px 6px; background: var(--yellow); color: var(--black); }
+  button { background: var(--go); color: var(--on-go); }
+  .fwbox, .backup { border-color: var(--yellow); background: var(--card); }
+  #bk .status { border-left-color: var(--yellow); }
+  main a, footer a { color: var(--accent); }
+"""
+
+
+def with_colors(html):
+    """this firmware's own colors (web/hive.css) over the base's"""
+    css = (ROOT / "web" / "hive.css").read_text(encoding="utf-8") + HIVE_CSS
+    return one(html, "web/installer.html", "</style>\n</head>", css + "</style>\n</head>")
+
+
 def with_controls(html):
     """the Controls tab (web/control): the page's whole width, its scripts one module of their own"""
     ctl = ROOT / "web" / "control"
@@ -225,6 +242,7 @@ def main():
     # the backup page, as tools/make_site.py makes backup/index.html, into the installer as its first section
     html = with_backup(html, ms.tool_pages(APP, conf, {"NAME": name})["backup/index.html"])
 
+    html = with_colors(html)
     html = with_controls(html)
 
     out.mkdir(parents=True, exist_ok=True)

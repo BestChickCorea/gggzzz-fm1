@@ -32,7 +32,7 @@ shutil.copy(root / "site/hivegrind-fm1.fwsc", out / "firmware" / pkg)
 shutil.copy(root / "site/Hivegrind-FM1.mcpb", out / "claude" / "Hivegrind-FM1.mcpb")
 (out / "img").mkdir()
 shutil.copy(root / "docs/img/screen-home.png", out / "img/screen.png")
-front = (root / "web/landing.html").read_text(encoding="utf-8")
+front = (root / "web/landing.html").read_text(encoding="utf-8").replace("/*HIVE*/", (root / "web/hive.css").read_text(encoding="utf-8"))
 (out / "index.html").write_text(front.replace("{{VERSION}}", version).replace("{{PKG}}", pkg), encoding="utf-8")
 (out / ".nojekyll").touch()
 left = [str(p) for p in out.rglob("*.html") if re.search(r'href="Hivegrind FM1 |\{\{[A-Z]+\}\}', p.read_text(encoding="utf-8"))]

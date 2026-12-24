@@ -41,7 +41,14 @@ web=1
 python3 base/tools/build.py app --web >build/web.log 2>&1 || { web=0; rm -f app/build/emu/app.wasm; }
 echo "build.sh: the tests"
 sh tests/run_tests.sh
-python3 base/tools/build.py app 2>&1 | tee build/fm1.log
+# X.Y or X.Y.Z in app/app.h is a release, with an identity of its own (FM-1_488XXYYZZ) that an installer can tell from
+# another; with -dev after it, a development build, which all share FM-1_48800
+VERSION=$(sed -n 's/^#define APP_VERSION "\(.*\)"/\1/p' app/app.h)
+case "$VERSION" in
+*-*) python3 base/tools/build.py app 2>&1 | tee build/fm1.log ;;
+*)  python3 base/tools/build.py app --release "$VERSION" 2>&1 | tee build/fm1.log
+    mv "app/build/hivegrind-fm1-$VERSION.fwsc" app/build/hivegrind-fm1.fwsc ;;
+esac
 [ -f app/build/hivegrind-fm1.fwsc ] || { echo "build.sh: no package was made"; exit 1; }
 if grep "64-bit multiplies inlined beside loads" build/fm1.log; then
     echo "build.sh: that can crash an FM-1 (base/bsp/docs/CPU.md): put them in functions of their own, as div12 is. Stopped."

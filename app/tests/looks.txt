@@ -1,0 +1,33 @@
+# how it looks: the color schemes' contrast, choosing one and large print, and that neither changes the sound
+wait 6500
+expect colors_ok 1
+expect color 0
+expect large 0
+key 0 down 100 0
+wait 60
+key 0 up
+wait 300
+expect keep 1
+tap GLO
+wait 200
+shot looks-setup.png
+turn PRESET 1
+wait 60
+expect color 1
+turn PRESET 20
+wait 60
+expect color 6
+turn PRESET -20
+wait 60
+expect color 0
+turn ALGO 1
+wait 60
+expect large 1
+wait 100
+shot looks-turning.png
+turn ALGO 5
+wait 60
+expect large 1
+wait 2000
+shot looks-large-setup.png
+expect was_same 1

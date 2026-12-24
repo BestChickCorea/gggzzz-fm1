@@ -241,13 +241,13 @@ enum {
     P_STEP, P_STEP_NOTE, P_SMOOTH, P_STEPS, P_EVERY,
     P_PR_CHORD, P_PR_ROOT, P_PR_STEPS, P_PR_EVERY, P_PR_GLIDE, P_PR_VOICING, P_LAST_SOUND = P_PR_VOICING,
     P_CHORD, P_VOICING, P_EACH, P_TUNING, P_AFTER, P_GLIDE, P_SNAP, P_LAST_CHORD = P_SNAP,
-    P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_LANE, P_SCALE, P_KEY, P_CHORDS_IN,
+    P_TIME, P_RELEASE, P_NOTES, P_CH, P_TOUCH, P_TUNE, P_SO_GLIDE, P_SO_RELEASE, P_OTHERS, P_LANE, P_SCALE, P_KEY, P_CHORDS_IN, P_THEME, P_LARGE,
     P_OCTAVE, P_SC_NOTES,                        /* (from a computer only: the panel has buttons and keys for them) */
     NPARAMS
 };
 /* how a value reads; from R_LIST on it is a choice: a turn goes one along, and for several at once all take the same */
 enum { R_PCT, R_NOTE, R_ST, R_CT, R_PAN, R_HZ, R_GRAIN, R_ECHO, R_DECAY, R_SPEED, R_SPCT, R_DEG, R_DRIFT, R_MOTION, R_RING, R_LIST, R_FADE_IN = R_LIST, R_FADE_OUT, R_TABLE,
-       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_COUNT, R_SEMI, R_ONOFF, R_OCT, R_HITS };
+       R_WAVE, R_PATTERN, R_SHIM, R_SHAPE, R_FROM, R_RESET, R_CHORD, R_VOICING, R_EACH, R_TUNING, R_AFTER, R_TIME, R_NOTES, R_CH, R_TOUCH, R_NUM, R_EVERY, R_LANE, R_SCALE, R_KEY, R_CHORDS, R_THEME, R_LARGE, R_COUNT, R_SEMI, R_ONOFF, R_OCT, R_HITS };
 typedef struct { const char *name; int16_t lo, hi; uint8_t reads, step; } param_t;      /* step: a detent's worth */
 static const param_t PARAM[NPARAMS] = {
     [P_NONE] = {"", 0, 0, R_LIST, 0},
@@ -279,6 +279,7 @@ static const param_t PARAM[NPARAMS] = {
     [P_STEP] = {"STEP", -64, 64, R_SPCT, 1}, [P_STEP_NOTE] = {"STEP", -DRONE_LANE_NOTES, DRONE_LANE_NOTES, R_DEG, 1}, [P_SMOOTH] = {"SMOOTH", 0, 127, R_PCT, 1},
     [P_STEPS] = {"STEPS", 1, 8, R_NUM, 1}, [P_EVERY] = {"EACH LASTS", 0, 5, R_EVERY, 1}, [P_LANE] = {"LANE", 0, DRONE_LANES - 1, R_LANE, 1},
     [P_SCALE] = {"SCALE", 0, (int16_t)(NSCALES - 1u), R_SCALE, 1}, [P_KEY] = {"KEY", 0, 11, R_KEY, 1}, [P_CHORDS_IN] = {"CHORDS", 0, 1, R_CHORDS, 1},
+    [P_THEME] = {"COLOR", 0, (int16_t)(NTHEMES - 1u), R_THEME, 1}, [P_LARGE] = {"PRINT", 0, 1, R_LARGE, 1},
     [P_PR_CHORD] = {"CHORD", 0, DRONE_CHORDS - 1, R_CHORD, 1}, [P_PR_ROOT] = {"ROOT", -24, 24, R_SEMI, 1}, [P_PR_STEPS] = {"CHORDS", 0, 8, R_COUNT, 1},
     [P_PR_EVERY] = {"EACH LASTS", 0, 6, R_EVERY, 1}, [P_PR_GLIDE] = {"GLIDE", 0, 127, R_PCT, 1}, [P_PR_VOICING] = {"VOICING", 0, DRONE_VOICINGS - 1, R_VOICING, 1},
     [P_SNAP] = {"SNAP ALL", 0, 1, R_RESET, 1},
@@ -299,7 +300,7 @@ static const uint8_t LAYOUT[NPAGES][2][6] = {
     [PG_PERFORM] = {{P_TENSION, P_FOLD, P_VOWEL, P_SPACE, P_CUTOFF, P_RESO}, {P_DRIFT, P_MOTION, P_TIME, P_RELEASE, P_CUTOFF, P_RESO}},
     [PG_FX] = {{P_CUTOFF, P_RESO, P_FOLD, P_SPACE, P_CHORUS, P_ECHO}, {P_REVERB, P_DECAY, P_SHIMMER, P_TONE, P_SHIM_KIND, P_GRAIN}},
     [PG_MOTION] = {{P_RATE, P_M_MORPH, P_M_PAN, P_M_LEVEL, P_COPY, P_SHAPE}, {P_RATE, P_M_PITCH, P_DRIFT, P_MOTION, P_COPY, P_SHAPE}},
-    [PG_SETUP] = {{P_NOTES, P_CH, P_TOUCH, P_TUNE, P_NONE, P_NONE}, {P_SCALE, P_KEY, P_CHORDS_IN, P_SNAP, P_NONE, P_NONE}},
+    [PG_SETUP] = {{P_NOTES, P_CH, P_TOUCH, P_TUNE, P_THEME, P_LARGE}, {P_SCALE, P_KEY, P_CHORDS_IN, P_SNAP, P_NONE, P_NONE}},
     [PG_CHORD] = {{P_CHORD, P_VOICING, P_EACH, P_SPREAD, P_TABLE, P_WAVE_A}, {P_CHORD, P_TUNING, P_GLIDE, P_AFTER, P_TABLE, P_WAVE_A}},
     [PG_FADE] = {{P_IN, P_OUT, P_TIME, P_RELEASE, P_NONE, P_NONE}, {P_GAP, P_SPEED, P_SWELL, P_LEN, P_PATTERN, P_NONE}},
     [PG_SWEEP] = {{P_SW_RATE, P_TO_CUT, P_TO_RESO, P_TO_FOLD, P_TO_VOWEL, P_SW_SHAPE}, {P_NONE}},       /* MOTION's third */
@@ -414,6 +415,8 @@ static int32_t param_get(uint32_t id, uint32_t n)
     case P_SCALE: return set.scale;
     case P_KEY: return set.key;
     case P_CHORDS_IN: return set.free_chords;
+    case P_THEME: return set.theme;
+    case P_LARGE: return set.large;
     case P_PR_CHORD: return eng.prog.chord[n & 7u];
     case P_PR_ROOT: return eng.prog.root[n & 7u];
     case P_PR_STEPS: return eng.prog.steps;
@@ -526,6 +529,8 @@ static void param_set(uint32_t id, uint32_t n, int32_t v)
     case P_SCALE: set.scale = u; break;
     case P_KEY: set.key = u; break;
     case P_CHORDS_IN: set.free_chords = u; break;
+    case P_THEME: set.theme = u; theme_apply(); break;
+    case P_LARGE: set.large = u; break;
     case P_SNAP: if (v) { scale_apply(); drone_glide(&eng, 0.5f); drone_snap_all(&eng); ui.dirty = 1; } break;
     case P_PR_CHORD: eng.prog.chord[n & 7u] = u; break;
     case P_PR_ROOT: eng.prog.root[n & 7u] = (int8_t)v; break;
@@ -635,6 +640,8 @@ static void param_text(uint32_t id, int32_t x, char *v)
     case R_SCALE: put(v, SCALES[x].name); break;
     case R_KEY: put_name(v, x * 100); v[v[1] == '#' ? 2 : 1] = 0; break;
     case R_CHORDS: put(v, x ? "FREE" : "IN SCALE"); break;
+    case R_THEME: put(v, THEMES[x].name); break;
+    case R_LARGE: put(v, x ? "LARGE" : "NORMAL"); break;
     case R_PATTERN: put(v, drone_gap_name((uint32_t)x)); break;
     case R_SHIM: put(v, drone_shim_name((uint32_t)x)); break;
     case R_DRIFT: put(put_n(v, (x * 15 + 63) / 127), " CT"); break;

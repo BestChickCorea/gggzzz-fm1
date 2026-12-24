@@ -19,6 +19,7 @@ install = os.environ.get("HIVEGRIND_INSTALL_URL", "https://bestchickcorea.github
 commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 build = f"built {datetime.date.today().strftime('%-d %b %Y')} from {commit}"
 page = src.read_text().replace("{{VERSION}}", version).replace("{{BUILD}}", build)
+page = page.replace("/*HIVE*/", (root / "web/hive.css").read_text())
 page = page.replace('href="Hivegrind FM1 Emulator.html"', f'href="{emu}"').replace("{{INSTALL}}", install)
 
 

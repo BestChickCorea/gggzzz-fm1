@@ -6,7 +6,7 @@ endorsed by M-VAVE. MPL-2.0.
 
 **Play it in your browser: https://bestchickcorea.github.io/hivegrind-fm1/**
 
-**Status: 0.26-dev, a development version. It runs on a real FM-1.**
+**Status: 0.27, an early release. It runs on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
 browser. Back up your FM-1 before you install it; it's at your own risk.
@@ -22,6 +22,9 @@ Clone it with `--recursive`: fm1-base is a submodule.
 `FM1B_OPEN_TC` is pi32v2-llvm's `bin/` (built and tested with 23.1.8-4). `AC79_SDK` holds the three SDK files a package carries
 (`base/tools/setup_toolchain.sh --only ac79-sdk` fetches them).
 
+`APP_VERSION` in `app/app.h` is the one place for the version. `0.27` builds a release, with an identity of its own
+(FM-1_488002700); `0.28-dev` builds a development version, and those all share FM-1_48800.
+
 ## Layout
 
 | Path | What |
@@ -32,7 +35,8 @@ Clone it with `--recursive`: fm1-base is a submodule.
 | `tools/hivegrind-mcp/` | The MCP server, for Claude and other assistants |
 | `app/app.c`, `app.h`, `fm1.toml` | The app on fm1-base: panel, screen, MIDI, storage, the two cores |
 | `app/controls.inc`, `scenes.inc`, `panel.inc`, `screen.inc` | app.c in parts: every control in one table; scenes and the note pages; keys, knobs and lights; the pictures |
-| `web/emulator.html`, `docs/guide.html`, `tools/` | The pages and what fills them in |
+| `app/themes.inc` | The screen's color schemes, and what their contrast must keep to |
+| `web/emulator.html`, `web/landing.html`, `docs/guide.html`, `tools/` | The pages and what fills them in; `web/hive.css` has their colors |
 | `base/` | fm1-base, a submodule, at the commit Subtract 101 uses |
 
 ## The controls

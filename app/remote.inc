@@ -44,6 +44,7 @@ static const struct { uint8_t id, scope, arg; const char *key; } REMOTE[] = {
     {P_SO_GLIDE, SC_ONE, 0, "solo.glide"}, {P_SO_RELEASE, SC_ONE, 0, "solo.release"}, {P_OTHERS, SC_ONE, 0, "solo.others"},
     {P_TIME, SC_ONE, 0, "setup.scene_time"}, {P_RELEASE, SC_ONE, 0, "setup.touch_release"}, {P_TOUCH, SC_ONE, 0, "setup.touch_to"}, {P_OCTAVE, SC_ONE, 0, "setup.octave"},
     {P_TUNE, SC_ONE, 0, "setup.tune"}, {P_NOTES, SC_ONE, 0, "setup.midi_notes"}, {P_CH, SC_ONE, 0, "setup.midi_channel"},
+    {P_THEME, SC_ONE, 0, "setup.color"}, {P_LARGE, SC_ONE, 0, "setup.print"},
 };
 #define NREMOTE (sizeof REMOTE / sizeof REMOTE[0])
 static const uint8_t SCOPE_A[5] = {1, 8, 8, 1, 1}, SCOPE_B[5] = {1, 1, 6, 8, 8};
