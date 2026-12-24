@@ -142,7 +142,7 @@ is('saved: that’s the sound to go back to now', await t.run(() => [/Saved as s
 const visible = () => t.run(() => [...document.querySelectorAll('#gz [data-key]')].filter(n => n.getClientRects().length).map(n => n.dataset.key));
 await t.run(() => openPart('effects', 'reverb')); await t.run(() => { const r = [...document.querySelectorAll('.gz-edit [data-key="reverb.shimmer"]')][0]; r.value = 0; r.oninput(); r.onchange(); }); await wait(200);
 is('shimmer at 0 hides its notes and says why', [(await visible()).includes('reverb.shimmer_notes'), await t.run(() => [...document.querySelectorAll('.gz-hint')].filter(h => h.getClientRects().length).map(h => h.textContent))], [false, ['Turn up Shimmer to choose its notes.']]);
-{ const f = await open(1440, 800), over = []; for (const [p, tb] of TABS) { await f.run((p, tb) => openPart(p, tb), p, tb); await wait(40); if (await f.run(() => document.documentElement.scrollHeight) > 800) over.push(`${p} ${tb || ''}`); } is('every part of a new sound fits 1440 x 800', over, []); }
+{ const f = await open(1440, 800), over = []; for (const [p, tb] of TABS) { await f.run((p, tb) => openPart(p, tb), p, tb); await wait(40); if (await f.run(() => document.documentElement.scrollHeight) > 800) over.push(`${p} ${tb || ''}`); } is('every part of a new sound fits 1440 x 800', over, []); await t.send('Page.bringToFront'); await wait(300); }     /* (in the background the page rests) */
 const up = ['reverb.mix', 'reverb.shimmer', 'fx.echo', 'gaps.depth', 'motion.to_pan', 'sweep.to_cutoff', 'strike.amount', 'runner.cutoff'], found = new Set(); let tall = 0;
 for (const [p, tb] of TABS) {
   await t.run((p, tb) => openPart(p, tb), p, tb); await t.run(up => { for (const r of document.querySelectorAll('.gz-edit input[type=range]')) if (up.includes(r.dataset.key)) { r.value = 60; r.oninput(); r.onchange(); } for (const [k, v] of [['prog.chords', 8], ['scale.kind', 2]]) { const s = $1(`.gz-edit select[data-key="${k}"]`); if (s) { s.value = v; s.onchange(); } } }, up); await wait(200);
@@ -162,7 +162,7 @@ await t.run(() => bar('All controls').click()); await wait(300); { const k = new
 is('and works there', await t.run(async () => { const n = lab('Drone 7 Volume'); n.value = 33; n.oninput(); n.onchange(); await new Promise(r => setTimeout(r, 400)); return FM.value(62); }), 33);
 /* unplugged, and plugged back in */
 await t.run(() => { bar('All controls').click(); FM.off = true; FM.O.state = 'disconnected'; FM.acc.dispatchEvent(new Event('statechange')); }); await wait(300); is('unplugged: said, and locked', [/gone/.test(await t.run(() => said())), await t.run(() => lab('Cutoff').disabled)], [true, true]);
-await t.run(() => { FM.off = false; FM.O.state = 'connected'; FM.acc.dispatchEvent(new Event('statechange')); }); await wait(5500); yes('plugged back in, it connects itself', /^Connected/.test(await t.run(() => said())));
+await t.run(() => { FM.off = false; FM.O.state = 'connected'; FM.acc.dispatchEvent(new Event('statechange')); }); for (let i = 0; i < 120 && !await t.run(() => /^Connected/.test(said())); i++) await wait(100); yes('plugged back in, it connects itself', /^Connected/.test(await t.run(() => said())));
 
 /* ---- on a phone ---- */
 t = await open(390, 750, { calm: true });
