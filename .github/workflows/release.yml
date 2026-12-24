@@ -3,7 +3,8 @@
 # came from, so anyone can check they were built from this source. As Subtract 101's (from fm1-base's template).
 #
 # To release X.Y: set APP_VERSION in app/app.h to it, write docs/release-notes.md, try that build on an FM-1, then
-# git tag vX.Y && git push origin vX.Y. The web site is put up separately (tools/publish_pages.sh).
+# git tag vX.Y && git push origin vX.Y, or publish an empty release with that new tag on GitHub's own page: the files
+# and the notes are put into it. The web site is put up separately (tools/publish_pages.sh).
 name: Build and attest firmware
 
 on:
@@ -41,8 +42,10 @@ jobs:
           if [[ -n "$last" && "$last" != "$GITHUB_REF_NAME" && ! "$(ident "$GITHUB_REF_NAME")" > "$(ident "$last")" ]]; then
             echo "Identity $(ident "$GITHUB_REF_NAME") is not above $last's $(ident "$last")"; exit 1
           fi
-          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
-            [[ "$draft" == true ]] || { echo 'Refusing to rebuild a public release'; exit 1; }
+          if state=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets --jq '"\(.isDraft) \(.assets | length)"'); then
+            # a draft, or one just made by hand on GitHub's page, with nothing in it yet
+            [[ "$state" == true* || "$state" == "false 0" ]] || { echo 'Refusing to rebuild a public release'; exit 1; }
+            gh release edit "$GITHUB_REF_NAME" --title "$TITLE $version" --notes-file docs/release-notes.md
           else
             # the notes: docs/release-notes.md (what was tested on an FM-1 and what was not: fill it in
             # before tagging), then GitHub's list of changes
