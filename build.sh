@@ -56,10 +56,17 @@ if grep "64-bit multiplies inlined beside loads" build/fm1.log; then
 fi
 python3 tools/make_guide.py docs/guide.html "$OUT/Hivegrind FM1 Guide.html"
 python3 tools/make_installer.py app/build/hivegrind-fm1.fwsc "$OUT"
+# the Controls page in a real Chrome, where there is one (tests/page_test.mjs)
+if command -v node >/dev/null 2>&1 && [ -f app/build/emu/app.wasm ]; then
+    node tests/page_test.mjs "$OUT/Hivegrind FM1 Installer.html" || { echo "The Controls page failed its test: stopped."; exit 1; }
+fi
 cp app/build/hivegrind-fm1.fwsc "$OUT/"
 
 if [ "$web" = 1 ]; then
     python3 tools/make_emulator.py app/build/emu/app.wasm "$OUT/Hivegrind FM1 Emulator.html"
+    if command -v node >/dev/null 2>&1; then
+        node tests/emulator_test.mjs "$OUT/Hivegrind FM1 Emulator.html" || { echo "The emulator page failed its test: stopped."; exit 1; }
+    fi
     if command -v npm >/dev/null 2>&1; then          # the Claude desktop extension
         node tools/hivegrind-mcp/make_mcpb.mjs build/mcpb docs/img/screen-home.png
         (cd build/mcpb && npm install --omit=dev --no-audit --no-fund --silent && python3 -m zipfile -c "../Hivegrind-FM1.mcpb" ./*) && mv build/Hivegrind-FM1.mcpb "$OUT/"

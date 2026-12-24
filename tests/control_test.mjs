@@ -3,6 +3,7 @@
 //   node tests/control_test.mjs [app.wasm]
 import { Gz, text, parse, FORMAT } from '../web/control/gz.js';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { WORDS, CHOICES, PARTS, NEEDS, MAIN, placed, inScene } from '../web/control/words.js';
 import { simLink } from '../tools/hivegrind-mcp/sim.mjs';
 let ok = 0, bad = 0;
 const is = (what, a, b) => { if (JSON.stringify(a) === JSON.stringify(b)) ok++; else { bad++; console.log(`FAIL ${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); } };
@@ -19,6 +20,15 @@ yes('web/control/controls.json is this firmware\'s (node tests/control_test.mjs 
 is('keys are one of a kind', gz.byKey.size, gz.controls.length);
 is('values', gz.values.length, gz.controls.reduce((n, q) => n + q.a * q.b, 0));
 for (const q of gz.controls) for (let a = 0; a < q.a; a++) for (let b = 0; b < q.b; b++) { const v = gz.get(q, a, b); yes(`${q.key} in range: ${v}`, v >= q.lo && v <= q.hi); }
+
+/* the page's words (web/control/words.js): every control has some and a place, and none is of a control that's gone */
+for (const q of gz.controls) { yes(`${q.key} has words`, WORDS[q.key] && WORDS[q.key][1].length > 10); yes(`${q.key} has a place on the page`, placed.has(q.key)); }
+for (const k of [...Object.keys(WORDS), ...placed, ...MAIN, ...NEEDS.flatMap(n => [...n.keys, ...n.any])]) yes(`${k} is a control`, gz.byKey.has(k));
+for (const [k, o] of Object.entries(CHOICES)) is(`${k}: every choice explained`, c(k).choices.filter(x => !(x in o)), []);
+is('a part of the page is one of a kind', new Set(PARTS.map(p => p.id)).size, PARTS.length);
+/* what the page takes a scene to hold, against the firmware: a change to it is one to save */
+for (const q of gz.controls) { await gz.act('scene', 1); sim.run(50); const v = gz.get(q, q.pairs ? 1 : 0); await gz.set([{ c: q, a: q.pairs ? 1 : 0, value: v }]); is(`${q.key} in a scene`, (await gz.state()).dirty, inScene(q)); }
+await gz.act('scene', 0); sim.run(9000); await gz.read();
 
 /* every value reads as the panel writes it (this copy against the firmware's), and reads back */
 for (const q of gz.controls) {
