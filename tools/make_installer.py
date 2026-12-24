@@ -171,7 +171,7 @@ def with_colors(html):
 def with_controls(html):
     """the Controls tab (web/control): the page's whole width, its scripts one module of their own"""
     ctl = ROOT / "web" / "control"
-    js = "\n".join(ms.strip_module(p.read_text(encoding="utf-8")) for p in (BASE / "web" / "fm1ports.js", ctl / "gz.js", ctl / "panel.js"))
+    js = "\n".join(ms.strip_module(p.read_text(encoding="utf-8")) for p in (BASE / "web" / "fm1ports.js", ctl / "gz.js", ctl / "words.js", ctl / "panel.js"))
     js = one(js, "web/control/panel.js", "/*SNAP*/null", (ctl / "controls.json").read_text(encoding="utf-8").strip().replace("<", "\\u003c"))
     html = one(html, "web/installer.html", "</style>\n</head>", (ctl / "panel.css").read_text(encoding="utf-8") + "</style>\n</head>")
     html = one(html, "web/installer.html", "<body>\n", '<body>\n<nav class="tabs" role="tablist" aria-label="This page">'

@@ -56,6 +56,10 @@ if grep "64-bit multiplies inlined beside loads" build/fm1.log; then
 fi
 python3 tools/make_guide.py docs/guide.html "$OUT/Hivegrind FM1 Guide.html"
 python3 tools/make_installer.py app/build/hivegrind-fm1.fwsc "$OUT"
+# the Controls page in a real Chrome, where there is one (tests/page_test.mjs)
+if command -v node >/dev/null 2>&1 && [ -f app/build/emu/app.wasm ]; then
+    node tests/page_test.mjs "$OUT/Hivegrind FM1 Installer.html" || { echo "The Controls page failed its test: stopped."; exit 1; }
+fi
 cp app/build/hivegrind-fm1.fwsc "$OUT/"
 
 if [ "$web" = 1 ]; then

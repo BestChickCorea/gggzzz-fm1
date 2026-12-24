@@ -40,7 +40,7 @@ the top of it. `fmhub.json` is its card on [The Firmware Hub](https://thefirmwar
 | --- | --- |
 | `app/dsp/drone_engine.h` | The data structures, the lock-free hand-off, and who runs on which core |
 | `app/dsp/drone_engine.c` | The control step, the oscillator kernel, the effects, the factory scenes |
-| `app/remote.inc`, `web/control/` | Every control over USB: the FM-1's side, and the installer page's Controls tab |
+| `app/remote.inc`, `web/control/` | Every control over USB: the FM-1's side, and the installer page's Controls tab. `words.js` has what each control is called and does, in plain words, and which part of the page it is in; `tests/page_test.mjs` tries the page in Chrome |
 | `tools/hivegrind-mcp/` | The MCP server, for Claude and other assistants |
 | `app/app.c`, `app.h`, `fm1.toml` | The app on fm1-base: panel, screen, MIDI, storage, the two cores |
 | `app/controls.inc`, `scenes.inc`, `panel.inc`, `screen.inc` | app.c in parts: every control in one table; scenes and the note pages; keys, knobs and lights; the pictures |
