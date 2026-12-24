@@ -1,18 +1,71 @@
-# Hivegrind FM1
+<h1 align="center"><a href="https://bestchickcorea.github.io/hivegrind-fm1/emu/"><img src="docs/readme/banner.png" width="100%" alt="Hivegrind FM1: an M-VAVE FM-1 with all eight drones lit. 48 oscillators, 8 drones that hold themselves, one little FM-1. Click to play it in your browser."></a></h1>
 
-A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base),
-built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
-endorsed by M-VAVE. MPL-2.0.
+<p align="center">
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/emu/"><img src="docs/readme/play.png" height="52" alt="Play it now"></a>&nbsp;
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/install/"><img src="docs/readme/install.png" height="52" alt="Install it"></a>&nbsp;
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/manual/"><img src="docs/readme/guide-button.png" height="52" alt="Read the guide"></a>
+</p>
 
-**Play it in your browser: https://bestchickcorea.github.io/hivegrind-fm1/**
+<p align="center"><b>Turn the M-VAVE FM-1 into a 48-oscillator drone synth.</b><br>
+Tap a key and it stays. Stack eight of them, spread a chord across the lot, bend it slowly, and let the shimmer reverb bloom.</p>
 
-**Status: 0.27, an early release. It runs on a real FM-1.**
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/emu/"><img src="docs/readme/emulator.jpg" alt="The emulator: the whole synth on a web page, playing Sunrise"></a>
+<h3><a href="https://bestchickcorea.github.io/hivegrind-fm1/emu/">▶ Play the emulator</a></h3>
+The real firmware, running in your browser. No FM-1 needed. Click the screen, then tap a white key.
+</td>
+<td width="50%" valign="top">
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/install/"><img src="docs/readme/installer.jpg" alt="The installer page: back up and install Hivegrind FM1"></a>
+<h3><a href="https://bestchickcorea.github.io/hivegrind-fm1/install/">Install it on your FM-1</a></h3>
+Over USB, from Chrome or Edge on a computer. Back up on the same page first. It can put the stock firmware back, too.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/install/#controls"><img src="docs/readme/controls.jpg" alt="The Controls page: eight colored drones, and sliders with a plain explanation under each"></a>
+<h3><a href="https://bestchickcorea.github.io/hivegrind-fm1/install/#controls">Shape it from your computer</a></h3>
+All 88 controls, each explained in plain words, live over USB. It's under the emulator too, so you can learn before you install.
+</td>
+<td width="50%" valign="top">
+<a href="https://bestchickcorea.github.io/hivegrind-fm1/manual/"><img src="docs/readme/guide.jpg" alt="The guide, open at the quick start"></a>
+<h3><a href="https://bestchickcorea.github.io/hivegrind-fm1/manual/">Read the guide</a></h3>
+A quick start, then every page, chords, scenes, saving and MIDI.
+</td>
+</tr>
+</table>
 
-`site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
-browser. Back up your FM-1 before you install it; it's at your own risk.
+## What you can do with it
 
-**Saved scenes:** Hivegrind FM1 can't read another firmware's saves, and the FM-1's firmwares share one place for them, so changing
-firmware can lose what either one saved. Back up on the installer page first.
+<img src="docs/readme/screens.png" width="100%" alt="Six of the synth's own screens: play eight drones, spread a chord, morph scenes, set it moving, step the filter, strike a rhythm">
+
+- **Hold a huge sound with no hands.** Eight drones of six oscillators each, and every one keeps going until you tap it again.
+- **Play one chord across all of them**, or write a progression and let it change by itself.
+- **Move between eight scenes.** Tap one and the whole sound glides there. Save your own over them.
+- **Give each drone its own motion**, or strike them as a rhythm, with gaps and a filter that steps.
+- **Hold a black key to punch in** a freeze, a spin, a swarm or a drop of one or two octaves.
+- **Finish it** with chorus, echo, reverb and shimmer.
+- **Make it easy to see:** large print, and a choice of screen colors.
+- **[Let Claude play it](https://github.com/BestChickCorea/hivegrind-fm1/releases/latest)**, with the add-on (`.mcpb`) that comes with each release.
+
+## Before you install it
+
+> [!IMPORTANT]
+> **Back up your FM-1 first**, on the [installer page](https://bestchickcorea.github.io/hivegrind-fm1/install/). Hivegrind FM1 can't read another firmware's saves, and the FM-1's
+> firmwares share one place for them, so changing firmware can lose what either one saved.
+
+**0.27 is an early release.** It runs on a real FM-1, and it's at your own risk. It's unofficial: not made or endorsed by M-VAVE.
+Prefer files? They're in the [latest release](https://github.com/BestChickCorea/hivegrind-fm1/releases/latest).
+
+Built on [fm1-base](https://github.com/charlesvestal/fm1-base) with Julius Vitkauskas's
+[pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). MPL-2.0.
+
+---
+
+# For developers
+
+`site/` has the built pages and the firmware package. `node tools/readme_pictures.mjs` redraws the pictures above from them.
 
 Clone it with `--recursive`: fm1-base is a submodule.
 
