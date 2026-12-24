@@ -202,7 +202,7 @@ function build() {
   const perform = section('Punch-ins', 'Hold one, let go and it is over.', $('div', { className: 'gz-line' }, ...punches, button('Mutate', () => act('mutate'))));
   const setup = section('Solo and setup', '', $('div', { className: 'gz-groups' }, group('Solo', row('solo.glide'), row('solo.release'), row('solo.others')),
     group('Playing', row('setup.scene_time', 'Scene time'), row('setup.touch_to'), row('setup.touch_release'), row('setup.octave'), row('setup.tune')), group('MIDI', row('setup.midi_notes', 'Notes do'), row('setup.midi_channel', 'Channel'))));
-  const claude = section('Let Claude play it', '', $('p', {}, 'With the FM-1 plugged into your computer, Claude can do everything on this page: you say what you want to hear, it moves the controls. ', $('a', { href: 'https://bestchickcorea.github.io/gggzzz-fm1/claude/Hivegrind-FM1.mcpb' }, 'Download Hivegrind-FM1.mcpb'), ' and double-click it: the Claude desktop app installs it. On Windows, close this page while Claude works.'));
+  const claude = section('Let Claude play it', '', $('p', {}, 'With the FM-1 plugged into your computer, Claude can do everything on this page: you say what you want to hear, it moves the controls. ', $('a', { href: 'https://bestchickcorea.github.io/hivegrind-fm1/claude/Hivegrind-FM1.mcpb' }, 'Download Hivegrind-FM1.mcpb'), ' and double-click it: the Claude desktop app installs it. On Windows, close this page while Claude works.'));
   ui.body.append(bar, dr, strikes, sound, chord, prog, runner, os, perform, setup, claude);
   names(); lock();
 }

@@ -15,7 +15,7 @@ src = Path(sys.argv[1] if len(sys.argv) > 1 else root / "docs/guide.html")
 out = Path(sys.argv[2] if len(sys.argv) > 2 else root / "site/Hivegrind FM1 Guide.html")
 version = os.environ.get("HIVEGRIND_VERSION") or re.search(r'#define APP_VERSION "([^"]+)"', (root / "app/app.h").read_text()).group(1)
 emu = os.environ.get("HIVEGRIND_EMU_URL", "Hivegrind FM1 Emulator.html")    # beside it (site/), or ../emu/ on the web site
-install = os.environ.get("HIVEGRIND_INSTALL_URL", "https://bestchickcorea.github.io/gggzzz-fm1/install/")
+install = os.environ.get("HIVEGRIND_INSTALL_URL", "https://bestchickcorea.github.io/hivegrind-fm1/install/")
 commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 build = f"built {datetime.date.today().strftime('%-d %b %Y')} from {commit}"
 page = src.read_text().replace("{{VERSION}}", version).replace("{{BUILD}}", build)

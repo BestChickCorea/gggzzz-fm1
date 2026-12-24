@@ -30,16 +30,28 @@ if [ ! -f "${AC79_SDK:-/none}/$SDK" ] && [ ! -f "base/.toolchain/ac79-sdk/$SDK" 
 fi
 
 mkdir -p "$OUT" build/shots docs/img
+# nothing of the last build may be taken for this one's, should it stop halfway
+rm -f "$OUT/Hivegrind FM1 Emulator.html" "$OUT/Hivegrind FM1 Guide.html" "$OUT/Hivegrind FM1 Installer.html" \
+    "$OUT/Hivegrind-FM1.mcpb" "$OUT/hivegrind-fm1.fwsc" app/build/hivegrind-fm1.fwsc app/build/emu/app.wasm
 python3 base/tools/build.py app --host >build/host.log 2>&1 || { tail -20 build/host.log; exit 1; }
 app/build/host/hivegrind-fm1_host app/tests/screens.txt build/shots >/dev/null
 cp build/shots/screen-*.png docs/img/
-python3 base/tools/build.py app
+command -v emcc >/dev/null 2>&1 || PATH="$PWD/tools/wasi:$PATH"
+web=1
+python3 base/tools/build.py app --web >build/web.log 2>&1 || { web=0; rm -f app/build/emu/app.wasm; }
+echo "build.sh: the tests"
+sh tests/run_tests.sh
+python3 base/tools/build.py app 2>&1 | tee build/fm1.log
+[ -f app/build/hivegrind-fm1.fwsc ] || { echo "build.sh: no package was made"; exit 1; }
+if grep "64-bit multiplies inlined beside loads" build/fm1.log; then
+    echo "build.sh: that can crash an FM-1 (base/bsp/docs/CPU.md): put them in functions of their own, as div12 is. Stopped."
+    exit 1
+fi
 python3 tools/make_guide.py docs/guide.html "$OUT/Hivegrind FM1 Guide.html"
 python3 tools/make_installer.py app/build/hivegrind-fm1.fwsc "$OUT"
 cp app/build/hivegrind-fm1.fwsc "$OUT/"
 
-command -v emcc >/dev/null 2>&1 || PATH="$PWD/tools/wasi:$PATH"
-if python3 base/tools/build.py app --web >build/web.log 2>&1; then
+if [ "$web" = 1 ]; then
     python3 tools/make_emulator.py app/build/emu/app.wasm "$OUT/Hivegrind FM1 Emulator.html"
     if command -v npm >/dev/null 2>&1; then          # the Claude desktop extension
         node tools/hivegrind-mcp/make_mcpb.mjs build/mcpb docs/img/screen-home.png

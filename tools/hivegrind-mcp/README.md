@@ -7,7 +7,7 @@ The FM-1 needs **Hivegrind FM1 0.19 or later**.
 
 ## Set up
 
-**Claude desktop app:** download [Hivegrind-FM1.mcpb](https://bestchickcorea.github.io/gggzzz-fm1/claude/Hivegrind-FM1.mcpb),
+**Claude desktop app:** download [Hivegrind-FM1.mcpb](https://bestchickcorea.github.io/hivegrind-fm1/claude/Hivegrind-FM1.mcpb),
 double-click it and choose Install. Plug the FM-1 in, then ask "What's the FM-1 playing?"
 
 **By hand** (Node.js 20 or later): in this folder, `npm install`, then add a stdio server that runs

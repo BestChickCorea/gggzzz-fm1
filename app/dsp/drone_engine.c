@@ -140,8 +140,16 @@ static void osc_aim(const cluster_t *c, uint32_t i, float spread, float *oct, fl
     *pan = (float)o->pan * (1.0f / 64.0f) + PLACE[i] * (float)c->width * U7;
 }
 
+/* Dividing by a constant is a 64-bit multiply, and beside a 16-bit load that can flip a bit of a register on the FM-1, and
+ * crash it (felucca-bsp docs/CPU.md). So these are functions of their own, never inlined; build.sh stops on any other */
+static __attribute__((noinline)) uint32_t div12(uint32_t v) { return v / 12u; }
+static __attribute__((noinline)) int32_t div100(int32_t v) { return v / 100; }
+static uint32_t kind_of(uint32_t c) { return c < DRONE_CHORDS ? c : 0u; }        /* a chord, and its voicing, that there is */
+static uint32_t way_of(uint32_t v) { return v < DRONE_VOICINGS ? v : 0u; }
+static uint32_t mod12(uint32_t v) { return v - div12(v) * 12u; }
+
 /* the scale. A note's place in it: C4 is 0, and C is bit 0 */
-static int in_scale(const drone_t *d, int32_t st) { return d->scale >> ((uint32_t)(st + 1200) % 12u) & 1u; }
+static int in_scale(const drone_t *d, int32_t st) { return d->scale >> mod12((uint32_t)(st + 1200)) & 1u; }
 int32_t drone_snap(const drone_t *d, int32_t st)
 {
     int32_t i;
@@ -165,7 +173,7 @@ int32_t drone_walk(const drone_t *d, int32_t st, int32_t n)
         while (!in_scale(d, st));
     return st;
 }
-static int32_t semis(int32_t ct) { return (ct + 12050) / 100 - 120; }      /* the nearest, below nought too */
+static int32_t semis(int32_t ct) { return div100(ct + 12050) - 120; }      /* the nearest, below nought too */
 
 /* a slow wave, -1 .. 1; r is where the random one stands */
 static float wave_at(uint32_t shape, float t, float r)
@@ -1179,12 +1187,12 @@ static const chord_t CHORD[DRONE_CHORDS] = {
     {"DOM7", 4, {0, 4, 7, 10}}, {"MAJ9", 5, {0, 4, 7, 11, 14}}, {"MIN9", 5, {0, 3, 7, 10, 14}},
     {"ADD9", 4, {0, 4, 7, 14}}, {"DIM", 3, {0, 3, 6}}, {"QUARTAL", 3, {0, 5, 10}},
 };
-const char *drone_chord_name(uint32_t c) { return CHORD[c % DRONE_CHORDS].name; }
+const char *drone_chord_name(uint32_t c) { return CHORD[kind_of(c)].name; }
 uint32_t drone_chord_mask(uint32_t c)
 {
     uint32_t i, m = 0;
-    for (i = 0; i < CHORD[c % DRONE_CHORDS].n; i++)
-        m |= 1u << (CHORD[c % DRONE_CHORDS].t[i] % 12);
+    for (i = 0; i < CHORD[kind_of(c)].n; i++)
+        m |= 1u << (CHORD[kind_of(c)].t[i] % 12);
     return m;
 }
 /* which note each voice takes: {step in the chord, octave}. Steps past the chord's end go on an octave up */
@@ -1207,7 +1215,7 @@ static int32_t chord_voice(const chord_t *c, const int8_t *a, int just, int32_t 
 {
     const int32_t span = c->t[c->n - 1u] >= 12 ? 24 : 12, t = c->t[(uint32_t)a[0] % c->n];     /* (ninths: two octaves) */
     *st = t + (int32_t)((uint32_t)a[0] / c->n) * span + a[1] * 12;
-    return just ? PURE[t % 12] : 0;
+    return just ? PURE[mod12((uint32_t)t)] : 0;
 }
 
 /* st semitones over a note, kept to the scale. In a scale of seven notes by its place in the chord: a third is the scale's
@@ -1222,7 +1230,7 @@ static int32_t keep(const drone_t *d, int32_t note, int32_t st)
         n++;
     if (n != 7u || !in_scale(d, note))
         return drone_snap(d, note + st) - note;
-    return drone_walk(d, note, (int32_t)PLACE_OF[(uint32_t)(st + 120) % 12u] + 7 * ((st + 120) / 12 - 10)) - note;
+    return drone_walk(d, note, (int32_t)PLACE_OF[mod12((uint32_t)(st + 120))] + 7 * ((int32_t)div12((uint32_t)(st + 120)) - 10)) - note;
 }
 /* a chord's voice over a note, as the scale leaves it: moved, it's a keyboard's semitone again */
 static int32_t voice_at(const drone_t *d, int32_t note, const chord_t *c, const int8_t *a, int just, int32_t *st)
@@ -1244,16 +1252,16 @@ int32_t drone_prog_ct(const drone_t *d, uint32_t n, uint32_t i, int32_t ct)
 {
     const prog_t *p = &d->prog;
     const uint32_t at = d->ctl.prog_at & 7u;
-    const chord_t *h = &CHORD[p->chord[at] % DRONE_CHORDS];
+    const chord_t *h = &CHORD[kind_of(p->chord[at])];
     const int32_t own = d->edit[n].root_ct, home = semis(own), root = drone_snap(d, p->root[at]);
     int32_t st, over;
     if (!p->steps || d->lead == n + 1u)
         return ct;
     if (p->each) {                                          /* a note a drone: the nearest of its own to where it was. Its spread stays */
-        over = voice_at(d, root, h, VOICE[p->voicing % DRONE_VOICINGS][n], p->just, &st);
+        over = voice_at(d, root, h, VOICE[way_of(p->voicing)][n], p->just, &st);
         return ct + (near(root + st, home) - home) * 100 + over;
     }
-    over = voice_at(d, root, h, VOICE6[p->voicing % DRONE_VOICINGS][i], p->just, &st);
+    over = voice_at(d, root, h, VOICE6[way_of(p->voicing)][i], p->just, &st);
     return (near(root, home) + st) * 100 + over + own - home * 100;     /* (a drone's own detune stays) */
 }
 int drone_prog_valid(const prog_t *p)
@@ -1271,9 +1279,9 @@ uint32_t drone_chord_mask_at(const drone_t *d, int32_t note, uint32_t c)
 {
     uint32_t i, m = 0;
     int32_t st;
-    for (i = 0; i < CHORD[c % DRONE_CHORDS].n; i++) {
-        st = keep(d, note, CHORD[c % DRONE_CHORDS].t[i]);
-        m |= 1u << ((uint32_t)(st + 24) % 12u);
+    for (i = 0; i < CHORD[kind_of(c)].n; i++) {
+        st = keep(d, note, CHORD[kind_of(c)].t[i]);
+        m |= 1u << mod12((uint32_t)(st + 24));
     }
     return m;
 }
@@ -1285,7 +1293,7 @@ const char *drone_chord_name_at(const drone_t *d, int32_t note, uint32_t c)
         {0x44D, "MIN9B5"}, {0x495, "DOM9"}, {0x48B, "MIN7B9"}, {0x44B, "M7B5B9"}, {0x8D, "MIN ADD9"}, {0x8B, "MIN ADDB9"}, {0x461, "QUARTAL"}, {0x841, "QUARTAL"}, {0x4A1, "7 SUS4"}};
     uint32_t i;
     if (m == drone_chord_mask(c))
-        return CHORD[c % DRONE_CHORDS].name;
+        return CHORD[kind_of(c)].name;
     for (i = 0; i < DRONE_CHORDS; i++)                      /* what it has become, if that has a name */
         if (m == drone_chord_mask(i))
             return CHORD[i].name;
@@ -1325,7 +1333,7 @@ void drone_chord_all(drone_t *d, int32_t note, uint32_t chord, uint32_t voicing,
     uint32_t n;
     int32_t st, ct;
     for (n = 0; n < DRONE_CLUSTERS; n++) {
-        ct = voice_at(d, note, &CHORD[chord % DRONE_CHORDS], VOICE[voicing % DRONE_VOICINGS][n], just, &st);
+        ct = voice_at(d, note, &CHORD[kind_of(chord)], VOICE[way_of(voicing)][n], just, &st);
         ct += (note + st) * 100;
         while (ct > DRONE_ROOT_MAX)
             ct -= 1200;
@@ -1344,7 +1352,7 @@ void drone_chord_inside(drone_t *d, uint32_t n, int32_t note, uint32_t chord, ui
     d->moves.chords |= (uint8_t)(1u << n % DRONE_CLUSTERS);
     c->spread = 0;                                          /* the table steps aside: the offsets are the chord */
     for (i = 0; i < DRONE_OSCS; i++) {
-        ct = voice_at(d, note, &CHORD[chord % DRONE_CHORDS], VOICE6[voicing % DRONE_VOICINGS][i], just, &st);
+        ct = voice_at(d, note, &CHORD[kind_of(chord)], VOICE6[way_of(voicing)][i], just, &st);
         while (st > 24)
             st -= 12;
         while (st < -24)
