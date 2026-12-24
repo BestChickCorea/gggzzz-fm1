@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // What the controls do to the sound, for an assistant that can't hear it. Topics of the "reference" tool.
 export const REFERENCE = {
-  overview: `GGGZZZ is a drone synth: eight drones, six oscillators each. A drone that is on keeps sounding. Nothing sounds until drones are on (sound_drones). Everything glides, so a change to roots or a new scene takes a few seconds to arrive.
+  overview: `Hivegrind FM1 is a drone synth: eight drones, six oscillators each. A drone that is on keeps sounding. Nothing sounds until drones are on (sound_drones). Everything glides, so a change to roots or a new scene takes a few seconds to arrive.
 drone.* motion.* fade.* belong to one drone (say which: 1 to 8, a list, or "all"). osc.* belong to one oscillator (1 to 6) of a drone. runner.* have eight steps, prog.root and prog.chord eight chords. Everything else is one control for the whole sound.
 Good first moves: play_chord for harmony, filter.cutoff for dark or bright, drone.volume to balance, reverb.mix and reverb.decay for size, motion.* and sweep.* for life.`,
   drones: `drone.root: its note. Low roots (C1 to C2) for the floor, C3 to C5 for the body, above for air.

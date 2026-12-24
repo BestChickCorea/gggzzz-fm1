@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
-# GGGZZZ, all of it, into build/site/: the firmware package, the emulator, the installer and the guide.
+# Hivegrind FM1, all of it, into build/site/: the firmware package, the emulator, the installer and the guide.
 #   FM1B_OPEN_TC  pi32v2-llvm's bin/ (default ~/.pi32v2-llvm/current/bin)
 #   AC79_SDK      the three SDK files a package carries (default: base/.toolchain/ac79-sdk, fetched if missing)
 #   emcc          Emscripten, for the emulator; without it (or clang with a WASI library) the rest is still built
@@ -31,19 +31,19 @@ fi
 
 mkdir -p "$OUT" build/shots docs/img
 python3 base/tools/build.py app --host >build/host.log 2>&1 || { tail -20 build/host.log; exit 1; }
-app/build/host/gggzzz_host app/tests/screens.txt build/shots >/dev/null
+app/build/host/hivegrind-fm1_host app/tests/screens.txt build/shots >/dev/null
 cp build/shots/screen-*.png docs/img/
 python3 base/tools/build.py app
-python3 tools/make_guide.py docs/guide.html "$OUT/GGGZZZ Guide.html"
-python3 tools/make_installer.py app/build/gggzzz.fwsc "$OUT"
-cp app/build/gggzzz.fwsc "$OUT/"
+python3 tools/make_guide.py docs/guide.html "$OUT/Hivegrind FM1 Guide.html"
+python3 tools/make_installer.py app/build/hivegrind-fm1.fwsc "$OUT"
+cp app/build/hivegrind-fm1.fwsc "$OUT/"
 
 command -v emcc >/dev/null 2>&1 || PATH="$PWD/tools/wasi:$PATH"
 if python3 base/tools/build.py app --web >build/web.log 2>&1; then
-    python3 tools/make_emulator.py app/build/emu/app.wasm "$OUT/GGGZZZ Emulator.html"
+    python3 tools/make_emulator.py app/build/emu/app.wasm "$OUT/Hivegrind FM1 Emulator.html"
     if command -v npm >/dev/null 2>&1; then          # the Claude desktop extension
-        node tools/gggzzz-mcp/make_mcpb.mjs build/mcpb docs/img/screen-home.png
-        (cd build/mcpb && npm install --omit=dev --no-audit --no-fund --silent && python3 -m zipfile -c "../GGGZZZ.mcpb" ./*) && mv build/GGGZZZ.mcpb "$OUT/"
+        node tools/hivegrind-mcp/make_mcpb.mjs build/mcpb docs/img/screen-home.png
+        (cd build/mcpb && npm install --omit=dev --no-audit --no-fund --silent && python3 -m zipfile -c "../Hivegrind-FM1.mcpb" ./*) && mv build/Hivegrind-FM1.mcpb "$OUT/"
     fi
 else
     echo "build.sh: the emulator was not rebuilt (build/web.log says why). It needs Emscripten: brew install emscripten"

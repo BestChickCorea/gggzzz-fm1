@@ -1,4 +1,4 @@
-# GGGZZZ in the host simulator, the panel end to end: app/build/host/gggzzz_host app/tests/basic.txt app/build/host
+# Hivegrind FM1 in the host simulator, the panel end to end: app/build/host/hivegrind-fm1_host app/tests/basic.txt app/build/host
 wait 600
 expect steps 1
 expect on 0

@@ -16,7 +16,7 @@ async function tool(name, args, want, fails = false) {
   return t;
 }
 const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
-init.result.serverInfo.name === 'gggzzz' ? ok++ : bad++;
+init.result.serverInfo.name === 'hivegrind' ? ok++ : bad++;
 const { tools } = (await rpc('tools/list')).result;
 await tool('reference', {}, /eight drones/); await tool('reference', { topic: 'recipes' }, /Darker/);
 await tool('fm1_status', {}, /No drone is on/);

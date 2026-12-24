@@ -7,4 +7,4 @@ firmware.json
 
 # the announcement copy is kept privately (Project "FM !"), not in the public repository
 docs/announcement.md
-tools/gggzzz-mcp/package-lock.json
+tools/hivegrind-mcp/package-lock.json

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* GGGZZZ from a computer, live over USB: every control by a name of its own, read, set and described by the firmware
- * itself, so the page (web/control) and the MCP server (tools/gggzzz-mcp) can't drift from it. Part of app.c, main loop only.
+/* Hivegrind FM1 from a computer, live over USB: every control by a name of its own, read, set and described by the firmware
+ * itself, so the page (web/control) and the MCP server (tools/hivegrind-mcp) can't drift from it. Part of app.c, main loop only.
  *
  * SysEx: F0 7D 47 5A <cmd> .. F7 ("GZ"); the answer is cmd | 0x40. Two 7-bit bytes, the high one first, hold a number:
  * a value is sent + 8192. A control has a place (a, b): a drone; a drone and an oscillator; a step; or none.

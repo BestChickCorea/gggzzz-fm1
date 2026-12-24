@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
 """The guide as one file: docs/guide.html with its images (docs/img) inside as data URIs, and the version filled in.
-    tools/make_guide.py docs/guide.html "site/GGGZZZ Guide.html" """
+    tools/make_guide.py docs/guide.html "site/Hivegrind FM1 Guide.html" """
 import base64
 import datetime
 import os
@@ -12,14 +12,14 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 src = Path(sys.argv[1] if len(sys.argv) > 1 else root / "docs/guide.html")
-out = Path(sys.argv[2] if len(sys.argv) > 2 else root / "site/GGGZZZ Guide.html")
-version = os.environ.get("GGGZZZ_VERSION") or re.search(r'#define APP_VERSION "([^"]+)"', (root / "app/app.h").read_text()).group(1)
-emu = os.environ.get("GGGZZZ_EMU_URL", "GGGZZZ Emulator.html")    # beside it (site/), or ../emu/ on the web site
-install = os.environ.get("GGGZZZ_INSTALL_URL", "https://bestchickcorea.github.io/gggzzz-fm1/install/")
+out = Path(sys.argv[2] if len(sys.argv) > 2 else root / "site/Hivegrind FM1 Guide.html")
+version = os.environ.get("HIVEGRIND_VERSION") or re.search(r'#define APP_VERSION "([^"]+)"', (root / "app/app.h").read_text()).group(1)
+emu = os.environ.get("HIVEGRIND_EMU_URL", "Hivegrind FM1 Emulator.html")    # beside it (site/), or ../emu/ on the web site
+install = os.environ.get("HIVEGRIND_INSTALL_URL", "https://bestchickcorea.github.io/gggzzz-fm1/install/")
 commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 build = f"built {datetime.date.today().strftime('%-d %b %Y')} from {commit}"
 page = src.read_text().replace("{{VERSION}}", version).replace("{{BUILD}}", build)
-page = page.replace('href="GGGZZZ Emulator.html"', f'href="{emu}"').replace("{{INSTALL}}", install)
+page = page.replace('href="Hivegrind FM1 Emulator.html"', f'href="{emu}"').replace("{{INSTALL}}", install)
 
 
 def png_bytes(f):

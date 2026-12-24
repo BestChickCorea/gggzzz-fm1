@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MPL-2.0
-// GGGZZZ on an M-VAVE FM-1, for an assistant: a Model Context Protocol server (stdio, JSON-RPC, one message a line).
+// Hivegrind FM1 on an M-VAVE FM-1, for an assistant: a Model Context Protocol server (stdio, JSON-RPC, one message a line).
 //   node server.mjs                    the FM-1 on USB
 //   node server.mjs --sim app.wasm     the firmware itself in its place (app/build/emu/app.wasm), for tests
 // The messages, the values and how they read are web/control/gz.js, the installer page's own.
@@ -17,10 +17,10 @@ const wait = ms => (gz && gz.link.run ? (gz.link.run(ms), Promise.resolve()) : n
 let gz = null;
 async function usbLinks() {
   let midi;
-  try { const m = await import('@julusian/midi'); midi = m.default ?? m; } catch (e) { throw new Error(`USB MIDI isn't installed: run "npm install" in tools/gggzzz-mcp (${e.message}).`); }
+  try { const m = await import('@julusian/midi'); midi = m.default ?? m; } catch (e) { throw new Error(`USB MIDI isn't installed: run "npm install" in tools/hivegrind-mcp (${e.message}).`); }
   const probe = (K) => { const p = new K(), n = Array.from({ length: p.getPortCount() }, (_, i) => p.getPortName(i)); p.destroy?.(); return n; };
   const ins = probe(midi.Input), outs = probe(midi.Output), bare = s => s.replace(/\s+\d+$/, '').toLowerCase();
-  const like = s => /gggzzz/i.test(s) ? 0 : /fm-?1|usb-?midi/i.test(s) ? 1 : 9;
+  const like = s => /hivegrind/i.test(s) ? 0 : /fm-?1|usb-?midi/i.test(s) ? 1 : 9;
   return ins.map((name, i) => ({ name, i, o: outs.findIndex(o => o === name) >= 0 ? outs.indexOf(name) : outs.findIndex(o => bare(o) === bare(name)) }))
     .filter(p => p.o >= 0 && like(p.name) < 9 && !/bluetooth/i.test(p.name)).sort((a, b) => like(a.name) - like(b.name))
     .map(p => () => {
@@ -41,7 +41,7 @@ async function fm1() {
     let link = null;
     try { link = make(); gz = await new Gz(link).open(); return gz; } catch (e) { why = e.message; link?.close(); gz = null; }
   }
-  throw new Error(links.length ? `The FM-1 is there but GGGZZZ's controls didn't answer (${why}). It needs GGGZZZ 0.19 or later, and on Windows no other program using its MIDI port (close the installer page).` : 'No FM-1 running GGGZZZ found on USB. Is it plugged in and switched on?');
+  throw new Error(links.length ? `The FM-1 is there but Hivegrind FM1's controls didn't answer (${why}). It needs Hivegrind FM1 0.19 or later, and on Windows no other program using its MIDI port (close the installer page).` : 'No FM-1 running Hivegrind FM1 found on USB. Is it plugged in and switched on?');
 }
 
 /* ---- words ---- */
@@ -96,10 +96,10 @@ const which = (n, what) => ({ description: `${what}: 1 to ${n}, a list, or "all"
 const any = { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }] };
 const TOOLS = [
   { name: 'fm1_status', title: 'What the FM-1 is doing', read: true,
-    description: 'What GGGZZZ is doing now: the scene, whether it has unsaved changes, which drones sound and on what notes, scale, progression, and how busy the FM-1 is.', props: {},
+    description: 'What Hivegrind FM1 is doing now: the scene, whether it has unsaved changes, which drones sound and on what notes, scale, progression, and how busy the FM-1 is.', props: {},
     async run() {
       const s = await gz.state(), names = await gz.scenes(), on = [...Array(8).keys()].filter(d => gz.get('drone.on', d));
-      return [`GGGZZZ ${gz.version}. Scene ${s.scene + 1}, ${names[s.scene]}${s.halfway ? ' (halfway to another)' : ''}${s.dirty ? ', changed and not saved' : ''}.`,
+      return [`Hivegrind FM1 ${gz.version}. Scene ${s.scene + 1}, ${names[s.scene]}${s.halfway ? ' (halfway to another)' : ''}${s.dirty ? ', changed and not saved' : ''}.`,
         on.length ? `Sounding: ${on.map(d => `drone ${d + 1} on ${gz.text('drone.root', d)}`).join(', ')}.` : 'No drone is on: it is silent (sound_drones starts them).',
         `Scale: ${gz.text('scale.kind') === 'OFF' ? 'off' : `${gz.text('scale.key')} ${gz.text('scale.kind')}`}. Progression: ${gz.get('prog.chords') ? `${gz.text('prog.chords')} chords, on chord ${s.prog + 1}` : 'off'}. ${s.solo ? `Drone ${s.solo} is being soloed. ` : ''}Tempo ${gz.text('clock.speed')}${s.midiClock ? ' (following MIDI clock)' : ''}.`,
         `The FM-1 is ${s.load}% busy${s.light ? ', and has left out some oscillators to keep up' : ''}.`].join('\n');
@@ -151,7 +151,7 @@ const TOOLS = [
   { name: 'strike_drones', title: 'Hit drones once',
     description: 'Strikes one or more drones now, like a bell: up at once, then down over strike.decay. For drones with strike.amount over 0. To have the clock do it, set strike.steps (see reference strikes).', props: { drone: which(8, 'which drones') }, need: ['drone'],
     async run({ drone }) {
-      const c = gz.byKey.get('strike.amount'); if (!c) throw new Error('Strikes need GGGZZZ 0.20 or later on the FM-1.');
+      const c = gz.byKey.get('strike.amount'); if (!c) throw new Error('Strikes need Hivegrind FM1 0.20 or later on the FM-1.');
       const all = places(c, { drone }).map(([a]) => a), dull = all.filter(a => !gz.get(c, a)).map(a => a + 1), hit = all.filter(a => gz.get(c, a));
       if (!hit.length) throw new Error(`Drone ${dull.join(', ')}: strike.amount is 0%, so a strike does nothing. Set it first (100% is all strike).`);
       await gz.strike(hit);
@@ -223,7 +223,7 @@ export const toolList = () => TOOLS.map(t => ({ name: t.name, title: t.title, de
   annotations: { title: t.title, readOnlyHint: !!t.read, destructiveHint: !!t.destroy, openWorldHint: false } }));
 
 /* ---- JSON-RPC ---- */
-const INSTRUCTIONS = 'GGGZZZ is a drone synth on an M-VAVE FM-1, plugged in over USB. Changes are heard at once; you can\'t hear them, so make a change, say what it should do, and ask. Read fm1_status first, and reference (overview, recipes) before shaping a sound. undo takes back only the last change, so put changes that belong together in one set_parameters, and before leaving an unsaved sound (fm1_status says) for a scene, ask. Never save a scene unless the person asks.';
+const INSTRUCTIONS = 'Hivegrind FM1 is a drone synth on an M-VAVE FM-1, plugged in over USB. Changes are heard at once; you can\'t hear them, so make a change, say what it should do, and ask. Read fm1_status first, and reference (overview, recipes) before shaping a sound. undo takes back only the last change, so put changes that belong together in one set_parameters, and before leaving an unsaved sound (fm1_status says) for a scene, ask. Never save a scene unless the person asks.';
 const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 let chain = Promise.resolve();
 async function call(id, { name, arguments: args = {} }) {
@@ -241,7 +241,7 @@ function serve() {
     if (!s.trim()) return;
     let m; try { m = JSON.parse(s); } catch (_) { return out({ id: null, error: { code: -32700, message: 'Not JSON' } }); }
     if (m.id === undefined) return;                            /* (a notification) */
-    if (m.method === 'initialize') return out({ id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'gggzzz', title: 'GGGZZZ on the FM-1', version: VERSION }, instructions: INSTRUCTIONS } });
+    if (m.method === 'initialize') return out({ id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'hivegrind', title: 'Hivegrind FM1 on the FM-1', version: VERSION }, instructions: INSTRUCTIONS } });
     if (m.method === 'ping') return out({ id: m.id, result: {} });
     if (m.method === 'tools/list') return out({ id: m.id, result: { tools: toolList() } });
     if (m.method === 'tools/call') { chain = chain.then(() => call(m.id, m.params || {})); return; }   /* one at a time: it is one instrument */

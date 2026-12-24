@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Every control of GGGZZZ at a glance, live over USB: the installer page's Controls tab. The controls are the
+// Every control of Hivegrind FM1 at a glance, live over USB: the installer page's Controls tab. The controls are the
 // FM-1's own (gz.js asks it); without one, what the page shows is controls.json. Nothing here saves but Save.
 import { Gz, text, FORMAT, PUNCHES, NOTES, noteName } from './gz.js';
 import { askAll } from '../../base/web/fm1ports.js';
@@ -96,7 +96,7 @@ function shell() {
   ui.status = $('p', { id: 'gz-status' }); ui.status.setAttribute('role', 'status');
   ui.connect = button('Connect the FM-1', connect, '');
   ui.body = $('div', { className: 'gz-live' });
-  root.append($('div', { className: 'gz-top' }, $('div', {}, $('h1', {}, 'Controls'), $('p', { className: 'small' }, 'Everything GGGZZZ can do, heard as you move it. The page follows the FM-1’s own knobs too.')),
+  root.append($('div', { className: 'gz-top' }, $('div', {}, $('h1', {}, 'Controls'), $('p', { className: 'small' }, 'Everything Hivegrind FM1 can do, heard as you move it. The page follows the FM-1’s own knobs too.')),
     $('div', { className: 'gz-link' }, ui.connect, ui.status)), ui.body);
 }
 function build() {
@@ -162,7 +162,7 @@ function build() {
   }
   const sbox = $('div', { className: 'gz-grid gz-strikes' }, ...sg);
   const strikes = hs ? section('Strikes', 'Bells, pulses and plucks: up at once, then down over the decay. Press a drone’s name to strike it now.', $('div', { className: 'gz-scroll' }, sbox))
-    : section('Strikes', 'This FM-1 has an older GGGZZZ. Install the newest one on the Install tab to strike the drones.');
+    : section('Strikes', 'This FM-1 has an older Hivegrind FM1. Install the newest one on the Install tab to strike the drones.');
 
   /* chords, scale, progression */
   const sel = (opts, v) => { const s = $('select', {}, ...opts.map((t, i) => $('option', { value: i }, t))); s.value = v; return s; };
@@ -202,7 +202,7 @@ function build() {
   const perform = section('Punch-ins', 'Hold one, let go and it is over.', $('div', { className: 'gz-line' }, ...punches, button('Mutate', () => act('mutate'))));
   const setup = section('Solo and setup', '', $('div', { className: 'gz-groups' }, group('Solo', row('solo.glide'), row('solo.release'), row('solo.others')),
     group('Playing', row('setup.scene_time', 'Scene time'), row('setup.touch_to'), row('setup.touch_release'), row('setup.octave'), row('setup.tune')), group('MIDI', row('setup.midi_notes', 'Notes do'), row('setup.midi_channel', 'Channel'))));
-  const claude = section('Let Claude play it', '', $('p', {}, 'With the FM-1 plugged into your computer, Claude can do everything on this page: you say what you want to hear, it moves the controls. ', $('a', { href: 'https://bestchickcorea.github.io/gggzzz-fm1/claude/GGGZZZ.mcpb' }, 'Download GGGZZZ.mcpb'), ' and double-click it: the Claude desktop app installs it. On Windows, close this page while Claude works.'));
+  const claude = section('Let Claude play it', '', $('p', {}, 'With the FM-1 plugged into your computer, Claude can do everything on this page: you say what you want to hear, it moves the controls. ', $('a', { href: 'https://bestchickcorea.github.io/gggzzz-fm1/claude/Hivegrind-FM1.mcpb' }, 'Download Hivegrind-FM1.mcpb'), ' and double-click it: the Claude desktop app installs it. On Windows, close this page while Claude works.'));
   ui.body.append(bar, dr, strikes, sound, chord, prog, runner, os, perform, setup, claude);
   names(); lock();
 }
@@ -277,15 +277,20 @@ async function connect() {
   trying = true; ui.connect.disabled = true; say('Looking for the FM-1…');
   try {
     if (!access) { try { access = await navigator.requestMIDIAccess({ sysex: true }); } catch (_) { throw new Error('MIDI wasn’t allowed. Allow it in the site settings, beside the address, and press Connect again.'); } access.addEventListener('statechange', changed); }
-    const found = (await askAll(access)).filter(p => /^GGGZZZ/.test(p.firmware));
-    if (!found.length) throw new Error('No FM-1 running GGGZZZ found. Plug it in by USB, switch it on, and press Connect again.');
-    link = new PortLink(found[0]);
+    const found = await askAll(access);
+    if (!found.length) throw new Error('No FM-1 running Hivegrind FM1 found. Plug it in by USB, switch it on, and press Connect again.');
     say('Reading its controls…');
-    try { gz = await new Gz(link).open(1500); } catch (e) { link.close(); throw new Error(/did not answer/.test(e.message) ? `This FM-1 runs ${found[0].firmware}, from before it could be controlled from here. Install the newest version on the Install tab.` : e.message); }
+    gz = null;
+    let why = '';
+    for (const p of found) {                                   /* (whatever it calls itself: the one that answers) */
+      link = new PortLink(p);
+      try { gz = await new Gz(link).open(1500); break; } catch (e) { link.close(); gz = null; why = /did not answer/.test(e.message) ? `This FM-1 runs ${p.firmware}, which can’t be controlled from here. Install the newest Hivegrind FM1 on the Install tab.` : e.message; }
+    }
+    if (!gz) throw new Error(why);
     spec = gz.controls; values = Int16Array.from(gz.values); scenes = await gz.scenes(); state = await gz.state(); seen = '';
     live = true; waiting.clear(); stepNext = true; busy = false;
     build();
-    was = true; ui.connect.hidden = true; say(`Connected: GGGZZZ ${gz.version}. What you move is heard at once. A sound is only kept when you save it.`);
+    was = true; ui.connect.hidden = true; say(`Connected: Hivegrind FM1 ${gz.version}. What you move is heard at once. A sound is only kept when you save it.`);
     follow();
   } catch (e) { say(e.message, true); }
   trying = false; ui.connect.disabled = false;
@@ -315,5 +320,5 @@ addEventListener('hashchange', tab);
 window.addEventListener('pagehide', () => { if (live) link.close(); });
 spec = SNAP.controls; values = Int16Array.from(SNAP.values); scenes = SNAP.scenes;
 shell(); build();
-say('Not connected: this is how a new GGGZZZ is set.');
+say('Not connected: this is how a new Hivegrind FM1 is set.');
 tab();

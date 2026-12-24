@@ -1,8 +1,9 @@
-# GGGZZZ build settings (base/tools/build.py)
-name = "GGGZZZ"
+# Hivegrind FM1 build settings (base/tools/build.py)
+name = "Hivegrind-FM1"            # (the files' names, in lower case)
+title = "Hivegrind FM1"
 id_prefix = "FM-1_488"         # package identity: dev builds FM-1_48800, release X.Y.Z FM-1_488XXYYZZ (48 oscillators, 8 clusters)
-usb_manufacturer = "GGGZZZ"
-usb_product = "GGGZZZ"
+usb_manufacturer = "Hivegrind FM1"
+usb_product = "Hivegrind FM1"
 toolchain = "open"             # Julius Vitkauskas's pi32v2-llvm (clang 23, ld.lld)
 cpu2 = true                    # the second core renders two of the four cluster pairs
 cpu2_fallback = true           # a unit whose second core misreads carries on with one (fewer oscillators if it must)
@@ -16,7 +17,7 @@ repo = "https://github.com/BestChickCorea/gggzzz-fm1"
 licence = "MPL-2.0"
 credits = ""
 author = "BestChickCorea"
-description = "GGGZZZ turns the M-VAVE FM-1 into a drone machine: eight drones of six oscillators each, 48 in all, tuned by spread tables from super-saw to just intonation and gamelan. The keys latch and swell the drones, morph between eight scenes and hold punch-in effects. Cross-FM, a wavefolder, a resonant and a vowel filter, reverb with shimmer, a ping-pong echo you can freeze. Strikes with a decay, a runner, gaps and chord progressions share one clock and can keep to a scale. MIDI over USB and TRS, and every control live from a web page or an AI assistant."
+description = "Hivegrind FM1 turns the FM-1 into a drone machine: eight drones of six oscillators each, 48 in all, tuned by spread tables from super-saw to just intonation and gamelan. The keys latch and swell the drones, morph between eight scenes and hold punch-in effects. Cross-FM, a wavefolder, a resonant and a vowel filter, reverb with shimmer, a ping-pong echo you can freeze. Strikes with a decay, a runner, gaps and chord progressions share one clock and can keep to a scale. MIDI over USB and TRS, and every control live from a web page or an AI assistant."
 tags = ["synth", "generative"]
 backup = true                  # scenes and settings backed up and restored over USB
 backup_ext = "buzzbak"

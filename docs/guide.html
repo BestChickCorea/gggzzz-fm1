@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GGGZZZ Guide</title>
-<!-- The GGGZZZ guide. Source: docs/guide.html (images in docs/img, made by app/tests/screens.txt in the host
-     simulator). tools/make_guide.py puts the images inside: site/GGGZZZ Guide.html. -->
+<title>Hivegrind FM1 Guide</title>
+<!-- The Hivegrind FM1 guide. Source: docs/guide.html (images in docs/img, made by app/tests/screens.txt in the host
+     simulator). tools/make_guide.py puts the images inside: site/Hivegrind FM1 Guide.html. -->
 <style>
 :root { --page: #f6f4f0; --ink: #1d2126; --dim: #5b626a; --line: #dcd7cf; --accent: #a85a00; --card: #fffdf9; --code: #ece8e1; }
 @media (prefers-color-scheme: dark) { :root { --page: #121417; --ink: #e8eaed; --dim: #a0a8b2; --line: #2c3036; --accent: #f0a050; --card: #191c20; --code: #22262b; } }
@@ -47,13 +47,13 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <div class="wrap">
 <nav class="toc" aria-label="Contents"><ol><li><a href="#start">Quick start</a></li><li><a href="#idea">How it is built</a></li><li><a href="#keys">The keys</a></li><li><a href="#latch">Latch and hold</a></li><li><a href="#pages">The pages</a></li><li><a href="#chord">Chords</a></li><li><a href="#tables">The spread tables</a></li><li><a href="#scenes">Scenes and saving</a></li><li><a href="#undo">Undo</a></li><li><a href="#midi">MIDI</a></li><li><a href="#computer">From your computer</a></li><li><a href="#install">Install</a></li><li><a href="#trouble">If something goes wrong</a></li><li><a href="#specs">Specifications</a></li></ol></nav>
 <main>
-<h1>GGGZZZ Guide</h1>
+<h1>Hivegrind FM1 Guide</h1>
 <p class="lede">A 48-oscillator drone synthesizer for the M-VAVE FM-1. Version {{VERSION}}, {{BUILD}}.</p>
-<p><a href="GGGZZZ Emulator.html">Open the emulator</a> · <a href="GGGZZZ Installer.html">Open the installer</a></p>
-<div class="note">GGGZZZ is a development version. If you install it, back up your FM-1 first; it’s at your own risk.</div>
+<p><a href="Hivegrind FM1 Emulator.html">Open the emulator</a> · <a href="Hivegrind FM1 Installer.html">Open the installer</a></p>
+<div class="note">Hivegrind FM1 is a development version. If you install it, back up your FM-1 first; it’s at your own risk.</div>
 <h2 id="start">Quick start</h2>
 <ol>
-<li>Try it first in the <a href="GGGZZZ Emulator.html">emulator</a>: it runs the same firmware code in your browser. Tap the screen to turn it on.</li>
+<li>Try it first in the <a href="Hivegrind FM1 Emulator.html">emulator</a>: it runs the same firmware code in your browser. Tap the screen to turn it on.</li>
 <li><b>Tap the first white key.</b> Drone 1 fades in and stays. Tap the next few: each adds a layer. Tap one again and it fades out.</li>
 <li><b>Hold</b> a white key instead of tapping: it swells, and swells more as you press harder.</li>
 <li><b>Tap a scene key</b> (the 9th to 16th white keys). Everything that sounds glides to that scene over three seconds, and a drone that was silent comes in on its own note.</li>
@@ -61,7 +61,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <li>Press <b>SEQ</b>, then any key: all eight drones play that chord. <b>KNOB 1</b> changes the chord. HOME goes back.</li>
 <li>Too much? The last black key is <b>Panic</b>: every drone fades out.</li>
 </ol>
-<div class="note">GGGZZZ starts silent. Nothing sounds until you tap a white key.</div>
+<div class="note">Hivegrind FM1 starts silent. Nothing sounds until you tap a white key.</div>
 <h2 id="idea">How it is built</h2>
 <p>There are <b>eight drones</b>. Each is one thick voice made of <b>six oscillators</b>: 48 in all. You set a drone’s root note and pick a <b>spread table</b>, and its six oscillators fan out from the root by that table.</p>
 <div class="flow">8 drones x 6 oscillators -> cross-FM and ring mod (1>2, 3>4, 5>6, 7>8) -> mix
@@ -136,7 +136,7 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <div class="tw"><table><thead><tr><th>Message</th><th>What it moves</th></tr></thead><tbody><tr><td>Channel pressure</td><td>Swells the latched drones</td></tr><tr><td>CC 1</td><td>Swarm</td></tr><tr><td>CC 8</td><td>From the scene you’re in towards the other one</td></tr><tr><td>CC 70</td><td>Morph A–B, all drones</td></tr><tr><td>CC 71 / 74</td><td>Resonance / cutoff</td></tr><tr><td>CC 91 / 93 / 94</td><td>Reverb / chorus / echo</td></tr><tr><td>Clock, Start</td><td>The gaps follow it, on any channel</td></tr><tr><td>CC 120, 123</td><td>All drones off</td></tr></tbody></table></div>
 
 <h2 id="computer">From your computer</h2>
-<p>Plug the FM-1 into a computer and open the <a href="GGGZZZ Installer.html#controls">Controls</a> tab of the installer page in Chrome or Edge. Press <b>Connect the FM-1</b> and allow MIDI. Every control is there on one page, and you hear each one as you move it. Turn a knob on the FM-1 and the page follows.</p>
+<p>Plug the FM-1 into a computer and open the <a href="Hivegrind FM1 Installer.html#controls">Controls</a> tab of the installer page in Chrome or Edge. Press <b>Connect the FM-1</b> and allow MIDI. Every control is there on one page, and you hear each one as you move it. Turn a knob on the FM-1 and the page follows.</p>
 <ul>
 <li>Press a drone’s number to start or stop it. Tick <b>Move all eight together</b> to change them all at once.</li>
 <li>The arrow keys move the control you last touched by one.</li>
@@ -144,31 +144,31 @@ footer { margin-top: 48px; color: var(--dim); font-size: 13px; border-top: 1px s
 <li>A sound is only kept when you press <b>Save</b> and choose a scene for it.</li>
 </ul>
 <h3>Let Claude play it</h3>
-<p>With the Claude desktop app, Claude can do all of that when you ask in words: “put a slow A minor under this”, “darker, and let it breathe”. <a href="https://bestchickcorea.github.io/gggzzz-fm1/claude/GGGZZZ.mcpb">Download GGGZZZ.mcpb</a>, double-click it and choose Install. Claude can’t hear the FM-1, so tell it how things sound. It only saves over a scene when you ask it to. On Windows, close the Controls page first: only one program can use the FM-1 there.</p>
+<p>With the Claude desktop app, Claude can do all of that when you ask in words: “put a slow A minor under this”, “darker, and let it breathe”. <a href="https://bestchickcorea.github.io/gggzzz-fm1/claude/Hivegrind-FM1.mcpb">Download Hivegrind-FM1.mcpb</a>, double-click it and choose Install. Claude can’t hear the FM-1, so tell it how things sound. It only saves over a scene when you ask it to. On Windows, close the Controls page first: only one program can use the FM-1 there.</p>
 
 <h2 id="install">Install</h2>
-<div class="note">GGGZZZ runs on a real FM-1, on both cores: version 0.17 used 53 % of the time it has with all eight drones, reverb and shimmer up. It’s still a development version, so back up first.</div>
+<div class="note">Hivegrind FM1 runs on a real FM-1, on both cores: version 0.17 used 53 % of the time it has with all eight drones, reverb and shimmer up. It’s still a development version, so back up first.</div>
 <ol>
 <li><b>Back up the whole flash</b> with <a href="https://github.com/jvitkauskas/m-flasher">M-Flasher</a>. The installer page can’t read the stock firmware out.</li>
 <li>If the FM-1 is on something older than V15, update it with M-VAVE’s updater first.</li>
-<li>On a computer, open <b>GGGZZZ Installer.html</b> in <b>Chrome or Edge</b>. Phones, Safari and Firefox won’t do.</li>
+<li>On a computer, open <b>Hivegrind FM1 Installer.html</b> in <b>Chrome or Edge</b>. Phones, Safari and Firefox won’t do.</li>
 <li>Plug the FM-1 straight in with a USB cable that carries data. Close your DAW: only one program can use it.</li>
 <li>Press <b>Connect</b>, allow MIDI, then <b>Install</b>. Don’t unplug it until the page says it’s done.</li>
 </ol>
 <h3>Checking a new version</h3>
 <ol>
 <li>Turn MASTER down before you start.</li>
-<li>Look at the top right of the screen. <b>2 CORES</b> means both are working. <b>1 CORE</b> means the second was given up: GGGZZZ still plays.</li>
+<li>Look at the top right of the screen. <b>2 CORES</b> means both are working. <b>1 CORE</b> means the second was given up: Hivegrind FM1 still plays.</li>
 <li>Latch all eight drones and read the percentage. <b>LIGHT</b> means it gave up some oscillators to keep up.</li>
 <li>Hold every punch-in, morph through all the scenes, and leave it running for an hour.</li>
 </ol>
 <h3>Going back</h3>
 <p>The installer page can put M-VAVE’s stock firmware back, and so can any other FM-1 installer. If the install is cut off, connect and install again.</p>
 <h2 id="trouble">If something goes wrong</h2>
-<div class="tw"><table><thead><tr><th>What you see</th><th>What to do</th></tr></thead><tbody><tr><td>No sound</td><td>Tap a white key, then turn MASTER up. GGGZZZ starts silent, and with a long fade in it can take a while</td></tr><tr><td>Sound but it’s very dark</td><td>Effects page (FX): raise CUTOFF</td></tr><tr><td>The pitch is far off</td><td>OCT− and OCT+ show the octave. A MIDI note also transposes: play C4 to reset it</td></tr><tr><td>LIGHT on the screen</td><td>The chip is over its limit. Let go of some drones; the oscillators come back after a few seconds</td></tr><tr><td>The installer doesn’t find it</td><td>Another cable, no hub, close other music programs, reload the page</td></tr><tr><td>The sound drops out for a moment when I press SAVE</td><td>Normal. The FM-1 stops while it writes to its memory, so the sound ducks for it. Save between songs, not in one</td></tr><tr><td>A setting wasn’t kept after switching off</td><td>Settings, and the scene you were on, are written about a second after everything has gone quiet, or with SAVE. Press the last black key (Panic) and wait for silence before you switch off</td></tr></tbody></table></div>
+<div class="tw"><table><thead><tr><th>What you see</th><th>What to do</th></tr></thead><tbody><tr><td>No sound</td><td>Tap a white key, then turn MASTER up. Hivegrind FM1 starts silent, and with a long fade in it can take a while</td></tr><tr><td>Sound but it’s very dark</td><td>Effects page (FX): raise CUTOFF</td></tr><tr><td>The pitch is far off</td><td>OCT− and OCT+ show the octave. A MIDI note also transposes: play C4 to reset it</td></tr><tr><td>LIGHT on the screen</td><td>The chip is over its limit. Let go of some drones; the oscillators come back after a few seconds</td></tr><tr><td>The installer doesn’t find it</td><td>Another cable, no hub, close other music programs, reload the page</td></tr><tr><td>The sound drops out for a moment when I press SAVE</td><td>Normal. The FM-1 stops while it writes to its memory, so the sound ducks for it. Save between songs, not in one</td></tr><tr><td>A setting wasn’t kept after switching off</td><td>Settings, and the scene you were on, are written about a second after everything has gone quiet, or with SAVE. Press the last black key (Panic) and wait for silence before you switch off</td></tr></tbody></table></div>
 
 <h2 id="specs">Specifications</h2>
 <div class="tw"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>Oscillators</td><td>48, in 8 drones of 6; 7 band-limited waves, morphing in pairs</td></tr><tr><td>Sound</td><td>44.1 kHz, stereo, 24-bit out</td></tr><tr><td>Range</td><td>Drone roots C0 to C7 (16 Hz to 2.1 kHz). Oscillators go two octaves further by Offset, and OCT moves everything two more; at the limits, 2 Hz to 8.4 kHz. Overtones to about 20 kHz. Low-pass filter 39 Hz to 19.5 kHz</td></tr><tr><td>Control</td><td>Every value recomputed 500 times a second</td></tr><tr><td>Cores</td><td>36 oscillators on the second core, 12 and the effects on the first; all on one if it must</td></tr><tr><td>Memory</td><td>8 scenes on the FM-1, backed up over USB</td></tr><tr><td>Licence</td><td>MPL-2.0, on fm1-base and felucca-bsp</td></tr></tbody></table></div>
 <p>Not in this version: the 24–48 single-note MIDI mode.</p>
-<footer>GGGZZZ is unofficial firmware, not made or endorsed by M-VAVE. Install it at your own risk.</footer>
+<footer>Hivegrind FM1 is unofficial firmware, not made or endorsed by M-VAVE. Install it at your own risk.</footer>
 </main></div></body></html>

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* GGGZZZ: the control step, the oscillator kernel and the master effects. See drone_engine.h for who runs where. */
+/* Hivegrind FM1: the control step, the oscillator kernel and the master effects. See drone_engine.h for who runs where. */
 #include "drone_engine.h"
 #include "fastmath.h"
 

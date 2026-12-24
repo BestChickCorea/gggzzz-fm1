@@ -1,18 +1,18 @@
-# GGGZZZ: an MCP server
+# Hivegrind FM1: an MCP server
 
 Lets an assistant (Claude, or any app that speaks the Model Context Protocol) play and shape the drones on an M-VAVE
 FM-1, live over USB: "put a slow A minor under this", "darker, and let it breathe", "walk through Am, F, C, G".
 
-The FM-1 needs **GGGZZZ 0.19 or later**.
+The FM-1 needs **Hivegrind FM1 0.19 or later**.
 
 ## Set up
 
-**Claude desktop app:** download [GGGZZZ.mcpb](https://bestchickcorea.github.io/gggzzz-fm1/claude/GGGZZZ.mcpb),
+**Claude desktop app:** download [Hivegrind-FM1.mcpb](https://bestchickcorea.github.io/gggzzz-fm1/claude/Hivegrind-FM1.mcpb),
 double-click it and choose Install. Plug the FM-1 in, then ask "What's the FM-1 playing?"
 
 **By hand** (Node.js 20 or later): in this folder, `npm install`, then add a stdio server that runs
-`node /full/path/to/tools/gggzzz-mcp/server.mjs`. For Claude Code:
-`claude mcp add gggzzz -- node /full/path/to/tools/gggzzz-mcp/server.mjs`.
+`node /full/path/to/tools/hivegrind-mcp/server.mjs`. For Claude Code:
+`claude mcp add hivegrind -- node /full/path/to/tools/hivegrind-mcp/server.mjs`.
 
 On Windows only one program can use the FM-1's MIDI port: close the installer page while the assistant works. On a Mac
 they share it.

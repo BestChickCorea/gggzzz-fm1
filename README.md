@@ -1,4 +1,4 @@
-# GGGZZZ
+# Hivegrind FM1
 
 A 48-oscillator drone synthesizer firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base),
 built with Julius Vitkauskas's [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm). Unofficial: not made or
@@ -6,7 +6,7 @@ endorsed by M-VAVE. MPL-2.0.
 
 **Play it in your browser: https://bestchickcorea.github.io/gggzzz-fm1/**
 
-**Status: 0.24-dev, a development version. It runs on a real FM-1.**
+**Status: 0.25-dev, a development version. It runs on a real FM-1.**
 
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
 browser. Back up your FM-1 before you install it; it's at your own risk.
@@ -29,7 +29,7 @@ Clone it with `--recursive`: fm1-base is a submodule.
 | `app/dsp/drone_engine.h` | The data structures, the lock-free hand-off, and who runs on which core |
 | `app/dsp/drone_engine.c` | The control step, the oscillator kernel, the effects, the factory scenes |
 | `app/remote.inc`, `web/control/` | Every control over USB: the FM-1's side, and the installer page's Controls tab |
-| `tools/gggzzz-mcp/` | The MCP server, for Claude and other assistants |
+| `tools/hivegrind-mcp/` | The MCP server, for Claude and other assistants |
 | `app/app.c`, `app.h`, `fm1.toml` | The app on fm1-base: panel, screen, MIDI, storage, the two cores |
 | `app/controls.inc`, `scenes.inc`, `panel.inc`, `screen.inc` | app.c in parts: every control in one table; scenes and the note pages; keys, knobs and lights; the pictures |
 | `web/emulator.html`, `docs/guide.html`, `tools/` | The pages and what fills them in |

@@ -3,7 +3,7 @@
 //   node tests/control_test.mjs [app.wasm]
 import { Gz, text, parse, FORMAT } from '../web/control/gz.js';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { simLink } from '../tools/gggzzz-mcp/sim.mjs';
+import { simLink } from '../tools/hivegrind-mcp/sim.mjs';
 let ok = 0, bad = 0;
 const is = (what, a, b) => { if (JSON.stringify(a) === JSON.stringify(b)) ok++; else { bad++; console.log(`FAIL ${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); } };
 const yes = (what, a) => is(what, !!a, true);

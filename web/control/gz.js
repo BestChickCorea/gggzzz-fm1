@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// GGGZZZ from a computer: the messages (app/remote.inc), how a value reads, and what a person might write for one.
-// One copy, for the page (web/control/panel.html, in the installer) and the MCP server (tools/gggzzz-mcp).
+// Hivegrind FM1 from a computer: the messages (app/remote.inc), how a value reads, and what a person might write for one.
+// One copy, for the page (web/control/panel.html, in the installer) and the MCP server (tools/hivegrind-mcp).
 //
 // A link is { send(bytes), onmessage } : send takes a whole SysEx, F0 .. F7; onmessage is set here and called with each one received.
 
@@ -126,7 +126,7 @@ export class Gz {
     const d = await this.ask(CMD.hello, [], ms);
     this.proto = d[0];
     this.version = str(d.slice(5));
-    if (this.proto !== PROTO) throw new Error(`This FM-1 runs GGGZZZ ${this.version}, which speaks another version of the controls: update it, or this.`);
+    if (this.proto !== PROTO) throw new Error(`This FM-1 runs Hivegrind FM1 ${this.version}, which speaks another version of the controls: update it, or this.`);
     this.total = num(d, 3);
     this.controls = [];
     let at = 0;

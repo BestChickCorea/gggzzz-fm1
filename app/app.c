@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* GGGZZZ: the app. Part of fm1-base's unity build, after the platform (gfx.c and announce.c are in scope). The
+/* Hivegrind FM1: the app. Part of fm1-base's unity build, after the platform (gfx.c and announce.c are in scope). The
  * engine is dsp/drone_engine.*; its header says which core and which interrupt runs what. */
 #include "fastmath.h"
 #include "drone_engine.h"

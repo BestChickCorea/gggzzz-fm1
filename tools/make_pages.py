@@ -13,29 +13,29 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 out = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "build/pages"
 version = re.search(r'#define APP_VERSION "([^"]+)"', (root / "app/app.h").read_text()).group(1)
-pkg = f"gggzzz-{version}.fwsc"
+pkg = f"hivegrind-fm1-{version}.fwsc"
 AT = {"Emulator": "emu", "Guide": "manual", "Installer": "install"}
 
 if out.exists():
     shutil.rmtree(out)
 for name, folder in AT.items():
-    page = (root / f"site/GGGZZZ {name}.html").read_text(encoding="utf-8")
+    page = (root / f"site/Hivegrind FM1 {name}.html").read_text(encoding="utf-8")
     for other, there in AT.items():
-        page = page.replace(f'href="GGGZZZ {other}.html"', f'href="../{there}/"').replace(f'href="GGGZZZ {other}.html#', f'href="../{there}/#')
-    page = page.replace("open <b>GGGZZZ Installer.html</b> in", 'open <a href="../install/">the installer</a> in')
-    page = page.replace("<h1>", '<p><a href="../">GGGZZZ home</a></p>\n<h1>', 1)
+        page = page.replace(f'href="Hivegrind FM1 {other}.html"', f'href="../{there}/"').replace(f'href="Hivegrind FM1 {other}.html#', f'href="../{there}/#')
+    page = page.replace("open <b>Hivegrind FM1 Installer.html</b> in", 'open <a href="../install/">the installer</a> in')
+    page = page.replace("<h1>", '<p><a href="../">Hivegrind FM1 home</a></p>\n<h1>', 1)
     (out / folder).mkdir(parents=True)
     (out / folder / "index.html").write_text(page, encoding="utf-8")
 (out / "firmware").mkdir()
-shutil.copy(root / "site/gggzzz.fwsc", out / "firmware" / pkg)
+shutil.copy(root / "site/hivegrind-fm1.fwsc", out / "firmware" / pkg)
 (out / "claude").mkdir()
-shutil.copy(root / "site/GGGZZZ.mcpb", out / "claude" / "GGGZZZ.mcpb")
+shutil.copy(root / "site/Hivegrind-FM1.mcpb", out / "claude" / "Hivegrind-FM1.mcpb")
 (out / "img").mkdir()
 shutil.copy(root / "docs/img/screen-home.png", out / "img/screen.png")
 front = (root / "web/landing.html").read_text(encoding="utf-8")
 (out / "index.html").write_text(front.replace("{{VERSION}}", version).replace("{{PKG}}", pkg), encoding="utf-8")
 (out / ".nojekyll").touch()
-left = [str(p) for p in out.rglob("*.html") if re.search(r'href="GGGZZZ |\{\{[A-Z]+\}\}', p.read_text(encoding="utf-8"))]
+left = [str(p) for p in out.rglob("*.html") if re.search(r'href="Hivegrind FM1 |\{\{[A-Z]+\}\}', p.read_text(encoding="utf-8"))]
 if left:
     raise SystemExit("links or placeholders left in: " + ", ".join(left))
-print(f"pages {out}: GGGZZZ {version}")
+print(f"pages {out}: Hivegrind FM1 {version}")
