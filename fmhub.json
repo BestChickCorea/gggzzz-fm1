@@ -8,5 +8,6 @@
   "cheat": "https://bestchickcorea.github.io/hivegrind-fm1/manual/",
   "image": "docs/img/screen-home.png",
   "color": "#FFD414",
-  "sounds": "none"
+  "sounds": "none",
+  "verify": "hub-6dd5a23a"
 }
