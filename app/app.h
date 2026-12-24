@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "plat.h"
 
-#define APP_NAME "Hivegrind FM1"
+#define APP_NAME "HIVEGRIND FM1"           /* (capitals: the big face has no others) */
 #ifndef APP_VERSION                      /* a release build passes its own (base/tools/build.py --release X.Y) */
 #define APP_VERSION "0.25-dev"
 #endif
