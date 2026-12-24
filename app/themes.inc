@@ -35,7 +35,7 @@ static void theme_apply(void)
 static uint16_t mix(uint16_t a, uint16_t b, int32_t q)       /* from a, q / 32 of the way to b */
 {
     const int32_t r = a >> 11, g = a >> 5 & 63, l = a & 31;
-    return (uint16_t)((r + (((b >> 11) - r) * q + 16 >> 5)) << 11 | (g + (((b >> 5 & 63) - g) * q + 16 >> 5)) << 5 | (l + (((b & 31) - l) * q + 16 >> 5)));
+    return (uint16_t)((r + ((((b >> 11) - r) * q + 16) >> 5)) << 11 | (g + ((((b >> 5 & 63) - g) * q + 16) >> 5)) << 5 | (l + ((((b & 31) - l) * q + 16) >> 5)));
 }
 static uint16_t shade(uint16_t c, int32_t q) { return mix(th_bg, c, q * 2); }        /* c at q / 16, over the background */
 static uint16_t tint(int32_t q) { return mix(th_bg, th_fg, q); }                     /* a grey of this theme's, q / 32 */
