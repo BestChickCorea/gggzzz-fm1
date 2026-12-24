@@ -64,6 +64,9 @@ cp app/build/hivegrind-fm1.fwsc "$OUT/"
 
 if [ "$web" = 1 ]; then
     python3 tools/make_emulator.py app/build/emu/app.wasm "$OUT/Hivegrind FM1 Emulator.html"
+    if command -v node >/dev/null 2>&1; then
+        node tests/emulator_test.mjs "$OUT/Hivegrind FM1 Emulator.html" || { echo "The emulator page failed its test: stopped."; exit 1; }
+    fi
     if command -v npm >/dev/null 2>&1; then          # the Claude desktop extension
         node tools/hivegrind-mcp/make_mcpb.mjs build/mcpb docs/img/screen-home.png
         (cd build/mcpb && npm install --omit=dev --no-audit --no-fund --silent && python3 -m zipfile -c "../Hivegrind-FM1.mcpb" ./*) && mv build/Hivegrind-FM1.mcpb "$OUT/"

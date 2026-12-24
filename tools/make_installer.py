@@ -35,6 +35,7 @@ APP = ROOT / "app"
 BASE = ROOT / "base"
 sys.path.insert(0, str(BASE / "tools"))
 import make_site as ms  # noqa: E402  (fm1-base's site generator: the same page, filled the same way)
+import controls_page  # noqa: E402  (beside this one)
 
 INSTALLER = "Hivegrind FM1 Installer.html"
 HARDWARE_UNTESTED = False                        # False once it has run on an FM-1: the warning at the top goes
@@ -170,14 +171,11 @@ def with_colors(html):
 
 def with_controls(html):
     """the Controls tab (web/control): the page's whole width, its scripts one module of their own"""
-    ctl = ROOT / "web" / "control"
-    js = "\n".join(ms.strip_module(p.read_text(encoding="utf-8")) for p in (BASE / "web" / "fm1ports.js", ctl / "gz.js", ctl / "words.js", ctl / "panel.js"))
-    js = one(js, "web/control/panel.js", "/*SNAP*/null", (ctl / "controls.json").read_text(encoding="utf-8").strip().replace("<", "\\u003c"))
-    html = one(html, "web/installer.html", "</style>\n</head>", (ctl / "panel.css").read_text(encoding="utf-8") + "</style>\n</head>")
+    html = one(html, "web/installer.html", "</style>\n</head>", controls_page.css() + "</style>\n</head>")
     html = one(html, "web/installer.html", "<body>\n", '<body>\n<nav class="tabs" role="tablist" aria-label="This page">'
                '<button type="button" role="tab" id="tab-install" aria-selected="true">Install</button>'
                '<button type="button" role="tab" id="tab-controls" aria-selected="false" aria-controls="gz">Controls</button></nav>\n')
-    return one(html, "web/installer.html", "</body>", '<div id="gz" role="tabpanel" aria-labelledby="tab-controls" hidden></div>\n<script type="module">\n' + js + "\n</script>\n</body>")
+    return one(html, "web/installer.html", "</body>", '<div id="gz" role="tabpanel" aria-labelledby="tab-controls" hidden></div>\n' + controls_page.script() + "</body>")
 
 
 def main():

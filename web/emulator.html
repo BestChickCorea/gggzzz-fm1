@@ -16,7 +16,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 1120px; margin: 0 auto; padding: 18px max(4vw, 14px) 40px; }
+main { padding: 18px 0 40px; }
+.in { max-width: 1120px; margin: 0 auto; padding: 0 max(4vw, 14px); }
 a { color: var(--accent); }
 header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
 h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; margin: 0; display: inline-block; padding: 3px 12px 5px; background: var(--yellow); color: var(--black); }
@@ -71,6 +72,16 @@ h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2
 .key::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 4px; height: calc(var(--p, 0) * (100% - 8px)); border-radius: 11px; background: #ffd41466; pointer-events: none; }
 .key.held { outline: 3px solid var(--yellow); }
 .note { position: absolute; color: #9aa0a8; font: 700 9px/1 system-ui, sans-serif; letter-spacing: .1em; }
+/* ---- the Controls page (web/control), under the synth ---- */
+.ctl { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 16px; }
+.ctl h2 { font-size: 20px; margin: 0 0 2px; }
+.ctl .in p { color: var(--dim); margin: 0 0 8px; }
+#gz { --bg: var(--page); --fg: var(--ink); scroll-margin-top: 0; }
+#gz button { font: inherit; border: 0; cursor: pointer; background: var(--go); color: var(--on-go); }
+#gz dialog { background: var(--page); color: var(--ink); border: 1px solid var(--dim); border-radius: 12px; padding: 20px; width: min(420px, 92vw); }
+#gz dialog::backdrop { background: #0009; }
+#gz dialog h2 { margin-bottom: 12px; } #gz dialog .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+/*CONTROLS*/
 /* ---- around the device ---- */
 .said { margin: 10px 0 0; min-height: 1.5em; font: 600 14px/1.5 ui-monospace, "SF Mono", monospace; color: var(--ink); }
 .said span { color: var(--dim); font-weight: 400; }
@@ -87,12 +98,14 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
 </head>
 <body>
 <main>
+  <div class="in">
   <header class="top">
     <div>
       <h1>Hivegrind FM1</h1>
       <p class="sub">The Hivegrind FM1 firmware in your browser: the same C that runs on the M-VAVE FM-1 draws the screen, lights the buttons and keys, and makes the sound. <span id="build"></span> <a href="Hivegrind FM1 Guide.html">Read the guide</a>.</p>
     </div>
     <div class="tools">
+      <button type="button" id="ctlBtn">Controls ↓</button>
       <button type="button" id="midiBtn">Connect MIDI keyboard</button>
       <button type="button" id="speakBtn" aria-pressed="false" title="Read the screen aloud with the browser's voice">Speak the screen</button>
       <button type="button" id="saveBtn">Back up</button>
@@ -104,11 +117,18 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
   <div id="stage"><div id="dev" role="application" aria-label="An FM-1 running Hivegrind FM1"></div></div>
   <p class="said" id="said" aria-live="polite"><span>The screen says:</span> <b id="saidText">(turn it on)</b></p>
   <p class="msg" id="msg" role="status"></p>
+  </div>
+  <section class="ctl" aria-labelledby="ctl-h">
+    <div class="in"><h2 id="ctl-h">Controls</h2><p>The same synth, with every control named and explained. Change it here or on the FM-1 above: each follows the other.</p></div>
+    <div id="gz"></div>
+  </section>
+  <div class="in">
   <div class="guide">
     <section>
       <h2>First sound</h2>
       <ul>
         <li>Click or tap the screen to turn it on.</li>
+        <li>New to it? Every control is named and explained under <a href="#ctl-h">Controls</a>, and moves with the synth.</li>
         <li><b>Tap</b> one of the first eight white keys: its drone latches on. Tap again: it fades out.</li>
         <li><b>Hold</b> one to swell it. <b>Slide up while holding</b> to press harder (the FM-1 feels real pressure).</li>
         <li>The next eight white keys are <b>scenes 1–8</b>: tap one and everything glides there. Hold two for halfway between.</li>
@@ -139,6 +159,7 @@ footer { margin-top: 28px; color: var(--dim); font-size: 12px; border-top: 1px s
   <footer id="foot">
     Hivegrind FM1 is an unofficial firmware, not made or endorsed by M-VAVE. The emulator is the firmware's app on fm1-base's host platform (MPL-2.0, Charles Vestal) and felucca-bsp (MPL-2.0); screen fonts Barlow (SIL Open Font License). <span id="hash"></span>
   </footer>
+  </div>
 </main>
 <script>
 'use strict';
@@ -335,6 +356,12 @@ class Fm1Engine {
       case 'enc': ex.web_enc(m.role, m.n | 0); break;
       case 'master': ex.web_master(m.value | 0); break;
       case 'midi': ex.web_midi_in(0, ((m.st >> 4) | (m.st << 8) | (m.d1 << 16) | (m.d2 << 24)) >>> 0); break;
+      case 'sx': {                       /* the Controls page's, as over USB: one whole SysEx, and its answer */
+        new Uint8Array(this.mem.buffer, ex.web_sx_in_buf(), m.bytes.length).set(m.bytes); ex.web_sx_in(m.bytes.length);
+        const n = ex.web_sx_out_len();
+        if (n) { const bytes = new Uint8Array(this.mem.buffer, ex.web_sx_out_buf(), n).slice(); ex.web_sx_out_clear(); this.post({ type: 'sx', bytes }); }
+        break;
+      }
       case 'dump': this.post({ type: 'dump', store: this.objects() }); break;
     }
   }
@@ -388,7 +415,8 @@ function savedStore() {
 }
 function onEngine(d) {
   if (d.type === 'error') { msg('The firmware did not start: ' + d.error, true); return; }
-  if (d.type === 'ready') { offEl.remove(); while (queue.length) post(queue.shift()); post({ type: 'master', value: masterV }); return; }
+  if (d.type === 'ready') { offEl.remove(); while (queue.length) post(queue.shift()); post({ type: 'master', value: masterV }); started(); return; }
+  if (d.type === 'sx') { if (link_ && link_.onmessage) link_.onmessage(d.bytes); return; }
   if (d.type === 'dump') { dumpDone(d.store); return; }
   if (d.type === 'frame') {
     if (d.fb) blit(d.fb);
@@ -406,6 +434,16 @@ function blit(fb) {
   }
   sctx.putImageData(imgData, 0, 0);
 }
+/* ---- the synth, for the Controls page under it (web/control/panel.js) ---- */
+let link_ = null, started = () => {};
+const on_ = new Promise(r => { started = () => { r(); setTimeout(() => window.HIVEGRIND.ready(), 0); }; });
+window.HIVEGRIND = {
+  async power() { power(); await Promise.race([on_, new Promise((_, no) => setTimeout(() => no(new Error('the browser would not start audio. Click the synth’s screen.')), 8000))]); },
+  link() { return link_ = { onmessage: null, send(bytes) { send({ type: 'sx', bytes: Uint8Array.from(bytes) }); }, close() { link_ = null; } }; },
+  show() { $('dev').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); },
+  ready() {},
+};
+$('ctlBtn').addEventListener('click', () => $('ctl-h').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
 let zoomed = 'play';
 function lights(d) {
   /* the page that's up, from its button: in Zoom and Chord the keys are notes, so say which */
@@ -494,8 +532,10 @@ const TURNKEYS = { ArrowLeft: [EN.SELECT, -1], ArrowRight: [EN.SELECT, 1], Arrow
   Digit5: [EN.K3, -1], Digit6: [EN.K3, 1], Digit7: [EN.K4, -1], Digit8: [EN.K4, 1] };
 const onPanelControl = () => { const a = document.activeElement; return a && dev.contains(a) && a !== dev; };
 window.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT') return;
-  const c = e.code;
+  const c = e.code, t = e.target, inCtl = t.closest && t.closest('#gz');
+  if (e.metaKey || e.ctrlKey || e.altKey || !inCtl && t.tagName === 'INPUT') return;
+  /* in the Controls: letters still play the synth, but what moves or presses a control is the control's, and menus and names are typed in */
+  if (inCtl && (t.closest('dialog, select, input[type=text]') || !(c in KEYMAP || /^(Key|Digit)/.test(c)))) return;
   if (onPanelControl() && (c === 'Space' || c === 'Enter' || c.startsWith('Arrow'))) return;   /* the focused control's */
   if (c in KEYMAP) { if (!e.repeat) { power(); setKey(KEYMAP[c], true); } e.preventDefault(); return; }
   if (c in TURNKEYS) { power(); knobs[TURNKEYS[c][0]].turn(TURNKEYS[c][1]); e.preventDefault(); return; }
@@ -555,5 +595,6 @@ $('resetBtn').addEventListener('click', () => {
 $('build').textContent = BUILD;
 sctx.fillStyle = '#050607'; sctx.fillRect(0, 0, 240, 240);
 </script>
+<!--CONTROLS-->
 </body>
 </html>

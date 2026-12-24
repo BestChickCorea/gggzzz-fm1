@@ -2,7 +2,7 @@
 // Hivegrind FM1 played from one screen, live over USB: the installer page's Controls tab. A few main controls, a picture of
 // the sound that is also the menu, and one editor for what is picked there; and every control at once in a second view.
 // The controls are the FM-1's own (gz.js asks it); without one, what the page shows is controls.json. What they are called
-// and mean is words.js. Nothing here saves but Save.
+// and mean is words.js. The emulator page has it too, under its own FM-1. Nothing here saves but Save.
 import { Gz, text, FORMAT, PUNCHES, NOTES, noteName } from './gz.js';
 import { WORDS, CHOICES, PUNCH_WORDS, MAIN, PARTS, NEEDS, placed, inScene, tabsOf, nameOf, wordsOf, choiceName } from './words.js';
 import { askAll } from '../../base/web/fm1ports.js';
@@ -10,6 +10,8 @@ import { askAll } from '../../base/web/fm1ports.js';
 const SNAP = /*SNAP*/null;                                     // controls.json: { controls, values, scenes }
 const $ = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e && k !== 'list' ? (e[k] = v) : e.setAttribute(k, v); e.append(...kids); return e; };
 const root = document.getElementById('gz');
+/* in the emulator (web/emulator.html) the synth is on the page itself: { power(), link() } */
+const emu = window.HIVEGRIND || null;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let gz = null, link = null, access = null, live = false, spec, values, scenes, state = null, busy = false, seen = '', dragging = null;
@@ -229,7 +231,7 @@ const ui = { hits: [], levels: [], tiles: [] };
 function say(t, bad) { ui.status.textContent = t; ui.status.classList.toggle('bad', !!bad); }
 function shell() {
   ui.status = $('p', { id: 'gz-status' }); ui.status.setAttribute('role', 'status');
-  ui.connect = button('Connect the FM-1', connect, 'gz-go gz-nav');
+  ui.connect = button(emu ? 'Turn the synth on' : 'Connect the FM-1', connect, 'gz-go gz-nav');
   ui.chip = $('span', { className: 'gz-chip' }, $('i'), $('span'));
   ui.scene = $('select', { className: 'gz-scene' }); ui.scene.setAttribute('aria-label', 'Sound');
   ui.scene.onchange = () => act('scene', +ui.scene.value);
@@ -240,18 +242,19 @@ function shell() {
   ui.gear = button('⚙', () => { go('main'); pick('settings', true); }, 'plain gz-nav gz-gear'); ui.gear.setAttribute('aria-label', 'Settings'); ui.gear.title = 'Settings';
   ui.all = button('All controls', () => go(view === 'all' ? 'main' : 'all'), 'plain gz-nav'); ui.all.title = 'Every control at once, in one long page';
   ui.body = $('div', { className: 'gz-live' });
-  root.append($('h1', { className: 'gz-sr' }, 'Controls'),
-    $('div', { className: 'gz-bar' }, $('div', { className: 'gz-who' }, ui.connect, ui.chip, ui.scene), $('div', { className: 'gz-acts' }, ui.undo, ui.compare, ui.save, ui.panic, ui.gear, ui.all), ui.why), ui.status, ui.body);
+  const back = emu ? [button('↑ Synth', () => emu.show(), 'plain gz-nav')] : [];
+  root.append(...(emu ? [] : [$('h1', { className: 'gz-sr' }, 'Controls')]),
+    $('div', { className: 'gz-bar' }, $('div', { className: 'gz-who' }, ui.connect, ui.chip, ui.scene, ...back), $('div', { className: 'gz-acts' }, ui.undo, ui.compare, ui.save, ui.panic, ui.gear, ui.all), ui.why), ui.status, ui.body);
   saver();
 }
 function bar() {
   ui.chip.hidden = !live;
   ui.chip.classList.toggle('edited', !!(state && state.dirty));
-  ui.chip.lastChild.textContent = state && state.dirty ? 'Connected, not saved' : 'Connected';
+  ui.chip.lastChild.textContent = (emu ? 'On' : 'Connected') + (state && state.dirty ? ', not saved' : '');
   const can = live && !!base && (!!held || changedKeys());
   ui.compare.setAttribute('aria-pressed', !!held); ui.compare.textContent = held ? 'Original' : 'Compare';
   ui.compare.disabled = !can || turning;
-  ui.why.textContent = ui.compare.title = held ? 'You’re hearing the sound as it was loaded or saved. Press for your changes.' : !live ? 'Connect the FM-1 to compare.' : !base ? 'This sound was already changed when the page connected, so it can’t know the original. Load or save a sound first; then Compare and the reset arrows work.' : can ? 'Hear the sound as it was loaded or saved. Your changes are kept.' : 'Nothing has changed since this sound was loaded or saved.';
+  ui.why.textContent = ui.compare.title = held ? 'You’re hearing the sound as it was loaded or saved. Press for your changes.' : !live ? emu ? 'Turn the synth on to compare.' : 'Connect the FM-1 to compare.' : !base ? 'This sound was already changed when the page connected, so it can’t know the original. Load or save a sound first; then Compare and the reset arrows work.' : can ? 'Hear the sound as it was loaded or saved. Your changes are kept.' : 'Nothing has changed since this sound was loaded or saved.';
   ui.undo.disabled = !live || !!held || !state || !state.canUndo && !state.canRedo; ui.undo.textContent = state && state.canRedo ? 'Redo' : 'Undo';
   ui.save.disabled = ui.scene.disabled = !live || !!held || turning; ui.panic.disabled = !live;
   ui.gear.setAttribute('aria-pressed', view === 'main' && part === 'settings'); ui.all.setAttribute('aria-pressed', view === 'all');
@@ -264,7 +267,8 @@ function build() {
   if (view === 'all') making('all', all); else { making('main', mains); making('map', map); ui.body.append(ui.main, $('div', { className: 'gz-two' }, ui.map, ui.edit = $('section', { className: 'gz-edit' }))); edit(); }
   names(); lock(); needs(); bar();
 }
-function go(v) { if (view === v) return; view = v; build(); scrollTo(0, 0); }
+function go(v) { if (view === v) return; view = v; build(); top_(false); }
+const top_ = smooth => scrollTo({ top: emu ? scrollY + root.getBoundingClientRect().top : 0, behavior: smooth && !calm.matches ? 'smooth' : 'auto' });
 
 /* the main ones */
 function mains() {
@@ -304,8 +308,8 @@ function marks() {
 function pick(id, always) {
   part = id; edit(); bar();
   /* on a phone the editor is under the picture: bring it up, below the bar */
-  const y = ui.edit.getBoundingClientRect().top, under = root.querySelector('.gz-bar').getBoundingClientRect().height;
-  if (y > innerHeight * .5) { scrollTo({ top: scrollY + y - under - 8, behavior: calm.matches ? 'auto' : 'smooth' }); }
+  const e = ui.edit.getBoundingClientRect(), y = e.top, under = root.querySelector('.gz-bar').getBoundingClientRect().height;
+  if (y > innerHeight * .5 && e.left < ui.map.getBoundingClientRect().right) { scrollTo({ top: scrollY + y - under - 8, behavior: calm.matches ? 'auto' : 'smooth' }); }
   if (always) ui.edit.querySelector('h2').focus({ preventScroll: true });
 }
 
@@ -313,10 +317,10 @@ function pick(id, always) {
 function edit() {
   making('edit', () => {
     ui.steps = []; ui.chords = []; ui.punches = []; ui.hits = []; resetters = resetters.filter(r => r.whose !== 'edit');
-    const q = PARTS.find(x => x.id === part), tabs = tabsOf(q), t = tabs.find(x => x.id === tabAt[part]) || tabs[0];
+    const q = PARTS.find(x => x.id === part), tabs = tabsOf(q).filter(x => !emu || x.id !== 'claude'), t = tabs.find(x => x.id === tabAt[part]) || tabs[0];
     const h = $('h2', { tabIndex: -1 }, part === 'drone' ? `Drone ${drone + 1}` : q.title), head = $('div', { className: 'gz-eh' }, h, $('p', {}, t.intro));
     if (part === 'drone' || part === 'compare') head.append(mover());
-    const up = button('↑ Sound map', () => { scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); (part === 'drone' ? ui.tiles[drone].pickIt : ui.parts[part] || ui.gear).focus({ preventScroll: true }); }, 'plain gz-nav gz-up');
+    const up = button('↑ Sound map', () => { top_(true); (part === 'drone' ? ui.tiles[drone].pickIt : ui.parts[part] || ui.gear).focus({ preventScroll: true }); }, 'plain gz-nav gz-up');
     head.append(up);
     ui.edit.style.setProperty('--k', part === 'drone' ? `var(--c${drone})` : 'var(--accent)');
     const list = $('div', { className: 'gz-tabs', role: 'tablist' });
@@ -530,7 +534,7 @@ function all() {
   const setup = section('Solo and settings', '', groups(group('Solo', row('solo.glide'), row('solo.release'), row('solo.others')), group('Playing', ...['scene_time', 'touch_to', 'touch_release', 'octave', 'tune'].map(k => row('setup.' + k))), group('MIDI', row('setup.midi_notes'), row('setup.midi_channel')), group('Its screen', row('setup.color'), row('setup.print'))));
   /* what this page has never heard of: a newer firmware's. (A drone's, an oscillator's, a step's and a chord's are in their grids) */
   const other = spec.filter(c => c.scope === 0 && !placed.has(c.key));
-  ui.body.append(dr, strikes, sound, chord, prog, runner, os, perform, setup, ...(other.length ? [section('Other controls', 'New on this FM-1. This page doesn’t have words for them yet.', groups(...other.map(c => row(c.key))))] : []), section('Let Claude play it', '', claudeSays()));
+  ui.body.append(dr, strikes, sound, chord, prog, runner, os, perform, setup, ...(other.length ? [section('Other controls', 'New on this FM-1. This page doesn’t have words for them yet.', groups(...other.map(c => row(c.key))))] : []), ...(emu ? [] : [section('Let Claude play it', '', claudeSays())]));
 }
 
 /* ---- saving ---- */
@@ -558,7 +562,8 @@ function lock() {
 
 /* ---- following the FM-1 ---- */
 let timer = 0;
-const hidden = () => !document.body.classList.contains('gz-on') || document.hidden;
+let inSight = true;                                            // (in the emulator: scrolled to, or it rests)
+const hidden = () => document.hidden || (emu ? !inSight : !document.body.classList.contains('gz-on'));
 async function follow() {
   clearTimeout(timer);
   if (!live) return;
@@ -597,6 +602,7 @@ class PortLink {
 let trying = false, was = false;                               // (was: connected once, so plugged back in it connects itself)
 async function connect() {
   if (trying || live) return;
+  if (emu) return turnOn();
   if (!navigator.requestMIDIAccess) return say('This browser can’t reach USB MIDI. Open this page in Chrome or Edge on a computer.', true);
   trying = true; ui.connect.disabled = true; say('Looking for the FM-1…');
   try {
@@ -621,11 +627,27 @@ async function connect() {
   } catch (e) { say(e.message, true); }
   trying = false; ui.connect.disabled = false;
 }
+/* the synth on this page: no ports to look through, and it can't be another firmware */
+async function turnOn() {
+  trying = true; ui.connect.disabled = true; say('Starting the synth…');
+  try {
+    await emu.power();
+    link = emu.link(); gz = await new Gz(link).open(6000);
+    spec = gz.controls; values = Int16Array.from(gz.values); scenes = await gz.scenes(); state = await gz.state(); seen = '';
+    base = null; bases.clear(); atFirst = Int16Array.from(values); held = null; turning = false; dragging = null;
+    live = true; waiting.clear(); stepNext = true; busy = false;
+    build();
+    ui.connect.hidden = true; say('The synth is on. Turn it here or on the synth: each follows the other. Press Save to keep a sound.');
+    follow();
+  } catch (e) { say(`The synth didn’t start: ${e.message}`, true); }
+  trying = false; ui.connect.disabled = false;
+}
 function lost(e) {
   if (!live) return;
   live = false; link.close(); clearTimeout(timer); waiting.clear();
   ui.connect.hidden = false; turning = false; busy = false; dragging = null; bar(); lock();
   if (ui.dialog && ui.dialog.open) ui.dialog.close('no');
+  if (emu) return say('The browser paused the synth. Press Turn the synth on to go on.', true);
   say(`The FM-1 is gone${e && !/did not answer/.test(e.message) ? '' : ': it stopped answering'}. Plug it back in, or press Connect.`, true);
 }
 function changed() {
@@ -640,12 +662,20 @@ function tab() {
   document.getElementById('tab-install').setAttribute('aria-selected', !on); document.getElementById('tab-controls').setAttribute('aria-selected', on);
   if (on && !live && navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(); }, () => {});
 }
+if (!emu) {
 document.getElementById('tab-install').onclick = () => { history.replaceState(null, '', '#install'); tab(); };
 document.getElementById('tab-controls').onclick = () => { history.replaceState(null, '', '#controls'); tab(); };
 addEventListener('hashchange', tab);
-addEventListener('beforeunload', e => { if (held && live) e.preventDefault(); });       /* (the FM-1 has the original; the changes are only here) */
+}
+addEventListener('beforeunload', e => { if (!emu && held && live) e.preventDefault(); });       /* (the FM-1 has the original; the changes are only here) */
 window.addEventListener('pagehide', () => { if (live) link.close(); });
 spec = SNAP.controls; values = Int16Array.from(SNAP.values); scenes = SNAP.scenes;
 shell(); build();
-say('Not connected: this is how a new Hivegrind FM1 is set.');
-tab();
+if (emu) {
+  say('The synth is off. Turn it on here, or by its screen.');
+  emu.ready = () => connect();                                 /* (turned on by its own screen) */
+  new IntersectionObserver(l => { inSight = l[l.length - 1].isIntersecting; }).observe(root);
+} else {
+  say('Not connected: this is how a new Hivegrind FM1 is set.');
+  tab();
+}
