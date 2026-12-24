@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MPL-2.0
+# The compiler Hivegrind FM1 is released with: Julius Vitkauskas's pi32v2-llvm, pinned by release and SHA-256.
+# tools/setup_open_tc.sh reads this and refuses a package whose hash differs. To move it: check the new release's
+# SHA256SUMS, record the hash here, build, run the tests, and try the build on an FM-1 before releasing.
+#
+# version            platform    sha256
+pi32v2-23.1.8-4      linux-x64   9139a1a850f2af8a25539ebe57a7aa9e8c43c4de681c036d83037bd9eac4d9f4

@@ -11,6 +11,9 @@ endorsed by M-VAVE. MPL-2.0.
 `site/` has the emulator, the installer (Chrome or Edge), the guide and the firmware package: download the pages and open them in a
 browser. Back up your FM-1 before you install it; it's at your own risk.
 
+**Saved scenes:** Hivegrind FM1 can't read another firmware's saves, and the FM-1's firmwares share one place for them, so changing
+firmware can lose what either one saved. Back up on the installer page first.
+
 Clone it with `--recursive`: fm1-base is a submodule.
 
 ## Build and test
@@ -24,6 +27,12 @@ Clone it with `--recursive`: fm1-base is a submodule.
 
 `APP_VERSION` in `app/app.h` is the one place for the version. `0.27` builds a release, with an identity of its own
 (FM-1_488002700); `0.28-dev` builds a development version, and those all share FM-1_48800.
+
+## Release
+
+`git tag v0.27 && git push origin v0.27`: `.github/workflows/release.yml` builds that version on GitHub with the shared FM-1 builder
+(`zvenson/fm1-build`), runs the tests, signs the files and publishes them. The tag must match `app/app.h`. `docs/release-notes.md` goes at
+the top of it. `fmhub.json` is its card on [The Firmware Hub](https://thefirmwarehub.com/).
 
 ## Layout
 
@@ -59,8 +68,18 @@ whole sound, a setting). `LAYOUT` says where each page puts them. Add a control 
 
 ## Load
 
-Measured on an FM-1 with 0.13, CPU0's render as the screen shows it, on two cores: 37 % in Gamelan Fog, 48 % with all eight drones,
-chorus, and Ring, Swarm and Freeze held. The reverb came after that. On a computer it adds about a tenth to the engine's work.
+Measured on an FM-1 with 0.27, CPU0's render as the screen shows it, on two cores, all eight drones on:
+
+| Scene | Load |
+| --- | --- |
+| Sunrise | 44 % |
+| Buzz Hive | 47 % |
+| Cathedral | 43 % |
+| Gamelan Fog | 44 % |
+| Sub Temple | 50 %, then 46 % |
+| Vowel Choir | 47 % |
+| Rust Belt | 50 %, then 45 % |
+| Undertow | 50 %, then 46 % |
 
 The reverb (`fx_room`) is an eight-line feedback delay network at half the rate, in 36 KB; the shimmer reads its tail back at another speed
 and feeds it in again.

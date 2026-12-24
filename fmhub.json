@@ -1,0 +1,12 @@
+{
+  "what": "A drone machine: eight drones of six oscillators, 48 in all. Tap a key and it stays. Put a chord in all eight, glide between scenes, and let the shimmer reverb bloom. Strikes, progressions, scales, a runner and punch-in effects. Large print, seven color schemes, and live control from a web page.",
+  "displayname": "Hivegrind FM1",
+  "author": "BestChickCorea",
+  "kinds": ["synth"],
+  "play": "https://bestchickcorea.github.io/hivegrind-fm1/emu/",
+  "editor": "https://bestchickcorea.github.io/hivegrind-fm1/install/#controls",
+  "cheat": "https://bestchickcorea.github.io/hivegrind-fm1/manual/",
+  "image": "docs/img/screen-home.png",
+  "color": "#FFD414",
+  "sounds": "none"
+}
