@@ -1,0 +1,57 @@
+# A time stamped a millisecond after the frame read its clock (a knob, a key or a message in between, or the "| 1u" of
+# those where 0 means none) is a moment ago, not 49 days ago. The real thing needs two events in one of an FM-1's
+# milliseconds, which this simulator's clock never gives: "early" puts the stamps there by hand. It fails on 0.27.
+# 1 a turned knob's big value, 2 the progression held on a step, 4 PANIC, 8 the wait before the flash is written,
+# 16 the settings, 32 a scene's key held to write over it
+wait 6000
+expect early 0
+wait 1
+expect early 0
+wait 1
+expect early 0
+# From the computer: PANIC stays down for its 1.2 seconds, then lets go; SAVE ducks before it writes, and writes once.
+# On each of 4 milliseconds running. (These may pass on 0.27 too: here a message and a frame are never in the same one.)
+sysex F0 7D 47 5A 06 05 F7
+wait 1100
+expect punch 1024
+wait 200
+expect punch 0
+sysex F0 7D 47 5A 06 02 07 F7
+wait 40
+expect saves 0
+wait 60
+expect saves 1
+wait 3001
+sysex F0 7D 47 5A 06 05 F7
+wait 1100
+expect punch 1024
+wait 200
+expect punch 0
+sysex F0 7D 47 5A 06 02 07 F7
+wait 40
+expect saves 1
+wait 60
+expect saves 2
+wait 3001
+sysex F0 7D 47 5A 06 05 F7
+wait 1100
+expect punch 1024
+wait 200
+expect punch 0
+sysex F0 7D 47 5A 06 02 07 F7
+wait 40
+expect saves 2
+wait 60
+expect saves 3
+wait 3001
+sysex F0 7D 47 5A 06 05 F7
+wait 1100
+expect punch 1024
+wait 200
+expect punch 0
+sysex F0 7D 47 5A 06 02 07 F7
+wait 40
+expect saves 3
+wait 60
+expect saves 4
+wait 3001

@@ -487,7 +487,7 @@ static void input(void)
             key_change(k, (int)(keys >> k & 1u), now);
     keys_held();
     if (ui.save_key) {
-        if (now - ui.save_at >= SAVE_HOLD) {
+        if ((int32_t)(now - ui.save_at) >= (int32_t)SAVE_HOLD) {
             k = ui.save_key - 1u;
             ui.save_key = 0;
             scene_save(k);
