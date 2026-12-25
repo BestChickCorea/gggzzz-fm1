@@ -313,24 +313,24 @@ void app_ui_init(void)
 void app_frame(void)
 {
     static uint32_t last, turn;
-    const uint32_t now = plat_ms();
+    const uint32_t now = plat_ms();              /* (input() below, or a message, may stamp 1 ms past it: compared signed, that's recent) */
     input();
     lights();
     if (ui.msg_until && (int32_t)(now - ui.msg_until) >= 0)
         ui.msg_until = 0, ui.redraw = 1;
-    if (ui.knob_hot && now - ui.held_at > (set.large ? 1500u : 900u))
+    if (ui.knob_hot && (int32_t)(now - ui.held_at) > (set.large ? 1500 : 900))
         ui.knob_hot = 0, ui.redraw = 1;
-    if (eng.prog_hold && !(ui.keys & ui.pick_keys) && now - ui.prog_ms > 1500u)
+    if (eng.prog_hold && !(ui.keys & ui.pick_keys) && (int32_t)(now - ui.prog_ms) > 1500)
         eng.prog_hold = 0;                       /* (nothing has been touched for a while: on it goes) */
-    if (ui.panic_at && now - ui.panic_at > 1200u) {
+    if (ui.panic_at && (int32_t)(now - ui.panic_at) > 1200) {
         ui.panic_at = 0;
         eng.punch[PUNCH_PANIC] = 0;
     }
-    if (ui.write_at && now - ui.write_at > 60u)
+    if (ui.write_at && (int32_t)(now - ui.write_at) > 60)
         scenes_write();
     if (!quiet())
         ui.loud_at = now;
-    if (ui.set_at && now - ui.set_at > 1500u && now - ui.loud_at > 1000u && !backup_held)
+    if (ui.set_at && (int32_t)(now - ui.set_at) > 1500 && now - ui.loud_at > 1000u && !backup_held)
         settings_save();
     if (eng.shed && (int32_t)(now - load_until) > 0) {   /* four quiet seconds: an oscillator a cluster comes back */
         eng.shed--;
@@ -418,6 +418,20 @@ int app_expect(const char *what, int *got)
         drone_scene_capture(&eng, &kept);
         kept_prog = eng.prog;
         *got = 1;
+    } else if (!strncmp(what, "early", 5)) {     /* a frame, its times all 1 ms ahead of its clock: none is up. What was, a bit each */
+        const __typeof__(ui) had = ui;
+        const uint8_t hold = eng.prog_hold, stop = eng.punch[PUNCH_PANIC];
+        const uint32_t to = plat_ms() + 1u;
+        ui.loud_at = to - 60000u;                /* (or the settings would wait anyway) */
+        ui.knob_hot = eng.prog_hold = ui.save_key = 1;
+        eng.punch[PUNCH_PANIC] = 127;
+        ui.held_at = ui.prog_ms = ui.panic_at = ui.write_at = ui.set_at = ui.save_at = to;
+        app_frame();
+        *got = !ui.knob_hot | !eng.prog_hold << 1 | (!ui.panic_at || !eng.punch[PUNCH_PANIC]) << 2 | !ui.write_at << 3 | !ui.set_at << 4 | !ui.save_key << 5;
+        ui = had;
+        ui.redraw = 1;
+        eng.prog_hold = hold;
+        eng.punch[PUNCH_PANIC] = stop;
     } else if (!strcmp(what, "colors_ok")) {     /* every scheme's contrast (themes.inc) */
         *got = themes_ok(HUE, DRONE_CLUSTERS);
     } else if (!strcmp(what, "color")) {
