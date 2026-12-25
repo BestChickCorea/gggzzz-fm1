@@ -2,7 +2,7 @@
 
 What changed in the firmware. The releases have their own notes.
 
-## Not released yet
+## 0.27.1 (not released yet)
 
 - Fixed: a wait could end at once instead of after its time. A time stamped a millisecond after the frame read its clock (by a key or
   a knob in the same frame, or by `| 1u`, which keeps 0 for "none") made the unsigned subtraction wrap to 49 days. Six checks compare

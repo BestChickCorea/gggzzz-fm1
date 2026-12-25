@@ -1,4 +1,11 @@
-A 48-oscillator drone synth for the M-VAVE FM-1. This is its first release.
+A 48-oscillator drone synth for the M-VAVE FM-1.
+
+### New in 0.27.1
+
+- Fixed: in SAVE, a tap on a scene's key could write over that scene at once. It takes the 0.7 s hold it should.
+- Fixed: PANIC from a computer, the knob's big value, a progression held on a step, and the waits before saving could each
+  end too soon.
+- The Controls page fits one screen, explains every control, and is in the emulator too.
 
 **Try it in the browser, no FM-1 needed:** https://bestchickcorea.github.io/hivegrind-fm1/emu/ ·
 **Install:** https://bestchickcorea.github.io/hivegrind-fm1/install/ (back up your FM-1 first) ·
@@ -15,14 +22,15 @@ A 48-oscillator drone synth for the M-VAVE FM-1. This is its first release.
 
 ### Files
 
-- `hivegrind-fm1-0.27.fwsc`: the firmware, for the installer page, The Firmware Hub or M-Flasher.
-- `hivegrind-fm1-0.27-app.bin`: the application on its own.
+- `hivegrind-fm1-0.27.1.fwsc`: the firmware, for the installer page, The Firmware Hub or M-Flasher.
+- `hivegrind-fm1-0.27.1-app.bin`: the application on its own.
 - `Hivegrind-FM1.mcpb`: the extension for the Claude desktop app.
 - `licences.zip`, `compiler.txt`, `SHA256SUMS`: the licences, what built it, and each file's hash.
 
 ### Tested on an FM-1
 
-- 0.27, built from the same firmware source, installed and played: all eight scenes with all eight drones on, both cores
+- 0.27.1: not yet. What follows is 0.27, the same but for those fixes.
+- 0.27: installed and played: all eight scenes with all eight drones on, both cores
   working, 43 to 47 % load, up to 50 % for a moment.
 - Installed over M-VAVE's V15, over Evenkeel FM1 and over JIANT FM; left again for Subtract 101 and for Evenkeel FM1.
 
