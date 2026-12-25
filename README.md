@@ -55,7 +55,7 @@ A quick start, then every page, chords, scenes, saving and MIDI.
 > **Back up your FM-1 first**, on the [installer page](https://bestchickcorea.github.io/hivegrind-fm1/install/). Hivegrind FM1 can't read another firmware's saves, and the FM-1's
 > firmwares share one place for them, so changing firmware can lose what either one saved.
 
-**0.27 is an early release.** It runs on a real FM-1, and it's at your own risk. It's unofficial: not made or endorsed by M-VAVE.
+**0.27.1 is an early release.** It runs on a real FM-1, and it's at your own risk. It's unofficial: not made or endorsed by M-VAVE.
 Prefer files? They're in the [latest release](https://github.com/BestChickCorea/hivegrind-fm1/releases/latest).
 
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) with Julius Vitkauskas's
@@ -78,12 +78,12 @@ Clone it with `--recursive`: fm1-base is a submodule.
 `FM1B_OPEN_TC` is pi32v2-llvm's `bin/` (built and tested with 23.1.8-4). `AC79_SDK` holds the three SDK files a package carries
 (`base/tools/setup_toolchain.sh --only ac79-sdk` fetches them).
 
-`APP_VERSION` in `app/app.h` is the one place for the version. `0.27` builds a release, with an identity of its own
-(FM-1_488002700); `0.28-dev` builds a development version, and those all share FM-1_48800.
+`APP_VERSION` in `app/app.h` is the one place for the version. `0.27.1` builds a release, with an identity of its own
+(FM-1_488002701); `0.28-dev` builds a development version, and those all share FM-1_48800.
 
 ## Release
 
-`git tag v0.27 && git push origin v0.27`: `.github/workflows/release.yml` builds that version on GitHub with the shared FM-1 builder
+`git tag v0.27.1 && git push origin v0.27.1`: `.github/workflows/release.yml` builds that version on GitHub with the shared FM-1 builder
 (`zvenson/fm1-build`), runs the tests, signs the files and publishes them. The tag must match `app/app.h`. `docs/release-notes.md` goes at
 the top of it. `fmhub.json` is its card on [The Firmware Hub](https://thefirmwarehub.com/).
 

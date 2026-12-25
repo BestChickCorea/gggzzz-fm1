@@ -29,7 +29,7 @@ A 48-oscillator drone synth for the M-VAVE FM-1.
 
 ### Tested on an FM-1
 
-- 0.27.1: not yet. What follows is 0.27, the same but for those fixes.
+- 0.27.1: installed and played, 42 % load with four drones on. What follows is 0.27, the same but for those fixes.
 - 0.27: installed and played: all eight scenes with all eight drones on, both cores
   working, 43 to 47 % load, up to 50 % for a moment.
 - Installed over M-VAVE's V15, over Evenkeel FM1 and over JIANT FM; left again for Subtract 101 and for Evenkeel FM1.
