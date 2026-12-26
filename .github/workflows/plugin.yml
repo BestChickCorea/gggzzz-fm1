@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: MPL-2.0
+# The plugin (plugin/): VST3 for Mac, Windows and Linux and an Audio Unit for Mac, built, tested and validated on each.
+# The zips go on the branch plugin-builds, for tools/make_pages.py to put on the web site.
+name: Plugin
+on:
+  push:
+    branches: [main, plugin]
+    paths: ['plugin/**', '.github/workflows/plugin.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plugin-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PLUGINVAL: https://github.com/Tracktion/pluginval/releases/download/v1.0.4
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+          plugin/tools/setup.sh
+          plugin/tools/generate.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with: { name: generated, path: plugin/generated }
+      - run: |
+          cmake -S plugin -B b -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build b --target HivegrindFM1_VST3 synth_test plugin_test
+          b/synth_test
+          xvfb-run -a b/plugin_test
+          curl -fsSL -o p.zip $PLUGINVAL/pluginval_Linux.zip
+          echo "c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352  p.zip" | sha256sum -c - && unzip -q p.zip
+          mkdir -p out && cp -r "b/HivegrindFM1_artefacts/Release/VST3/Hivegrind FM1.vst3" plugin/INSTALL.txt plugin/LICENSE-AGPL-3.0.txt out/
+          strip --strip-unneeded "out/Hivegrind FM1.vst3/Contents/x86_64-linux/Hivegrind FM1.so"
+          xvfb-run -a ./pluginval --strictness-level 10 --validate-in-process --timeout-ms 300000 --validate "$PWD/out/Hivegrind FM1.vst3" > pv.log || { tail -80 pv.log; exit 1; }
+          echo "pluginval: strictness 10 passed"
+          (cd out && zip -q -r ../Hivegrind-FM1-Linux.zip .)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: zip-linux, path: Hivegrind-FM1-Linux.zip }
+  mac:
+    needs: linux
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with: { name: generated, path: plugin/generated }
+      - run: |
+          plugin/tools/setup.sh juce
+          cmake -S plugin -B b -G Xcode "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" > cm.log || { tail -50 cm.log; exit 1; }
+          cmake --build b --config Release --target HivegrindFM1_VST3 HivegrindFM1_AU synth_test plugin_test -- -quiet > mk.log 2>&1 || { grep -E "error|Undefined" mk.log | head -40; tail -40 mk.log; exit 1; }
+          b/Release/synth_test
+          b/Release/plugin_test
+      - run: |
+          A=b/HivegrindFM1_artefacts/Release
+          mkdir -p out && cp -R "$A/VST3/Hivegrind FM1.vst3" "$A/AU/Hivegrind FM1.component" plugin/INSTALL.txt plugin/LICENSE-AGPL-3.0.txt out/
+          for p in "out/Hivegrind FM1.vst3" "out/Hivegrind FM1.component"; do
+            strip -x "$p/Contents/MacOS/Hivegrind FM1"
+            codesign --force --deep --timestamp=none -s - "$p"
+            codesign --verify --deep --strict "$p"
+            lipo -info "$p/Contents/MacOS/Hivegrind FM1"
+          done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components && cp -R "out/Hivegrind FM1.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aumu Hvg1 Bcco > au.log 2>&1 || { tail -120 au.log; exit 1; }
+          grep -E "PASS|SUCCEEDED|WARNING" au.log | tail -40
+          curl -fsSL -o p.zip $PLUGINVAL/pluginval_macOS.zip
+          echo "3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f  p.zip" | shasum -a 256 -c - && unzip -q p.zip
+          for p in "$PWD/out/Hivegrind FM1.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Hivegrind FM1.component"; do
+            pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 300000 --validate "$p" > pv.log 2>&1 || { tail -80 pv.log; exit 1; }
+            echo "pluginval: strictness 10 passed: $(basename "$p")"
+          done
+          (cd out && zip -q -r -y ../Hivegrind-FM1-Mac.zip .)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: zip-mac, path: Hivegrind-FM1-Mac.zip }
+  windows:
+    needs: linux
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { name: generated, path: plugin/generated }
+      - run: |
+          sh plugin/tools/setup.sh juce
+          cmake -S plugin -B b -G "Visual Studio 17 2022" -A x64 > cm.log || { tail -50 cm.log; exit 1; }
+          cmake --build b --config Release --target HivegrindFM1_VST3 synth_test plugin_test > mk.log 2>&1 || { grep -E "error" mk.log | head -40; exit 1; }
+          b/Release/synth_test.exe
+          b/Release/plugin_test.exe
+          curl -fsSL -o p.zip $PLUGINVAL/pluginval_Windows.zip
+          echo "c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab  p.zip" | sha256sum -c - && unzip -q p.zip
+          mkdir -p out && cp -r "b/HivegrindFM1_artefacts/Release/VST3/Hivegrind FM1.vst3" plugin/INSTALL.txt plugin/LICENSE-AGPL-3.0.txt out/
+          ./pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 300000 --validate "$(cygpath -w "$PWD/out/Hivegrind FM1.vst3")" > pv.log 2>&1 || { tail -80 pv.log; exit 1; }
+          echo "pluginval: strictness 10 passed"
+          (cd out && 7z a -tzip ../Hivegrind-FM1-Windows.zip . > /dev/null)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: zip-windows, path: Hivegrind-FM1-Windows.zip }
+  keep:
+    needs: [linux, mac, windows]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { pattern: zip-*, merge-multiple: true, path: /tmp/zips }
+      - run: |
+          version=$(sed -n 's/^#define APP_VERSION "\(.*\)"/\1/p' app/app.h)
+          git checkout -q --orphan plugin-builds && git rm -rfq . && git clean -fdxq
+          cp /tmp/zips/*.zip . && sha256sum *.zip > SHA256SUMS
+          printf 'Hivegrind FM1 %s, the plugin, built from %s by .github/workflows/plugin.yml\n' "$version" "$GITHUB_SHA" > README.md
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Plugin $version from ${GITHUB_SHA:0:7}"
+          git push -q -f origin plugin-builds
+          cat SHA256SUMS

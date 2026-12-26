@@ -1,0 +1,36 @@
+HIVEGRIND FM1, THE PLUGIN
+
+The Hivegrind FM1 firmware as an instrument for your music program. You don't need an FM-1.
+
+MAC (macOS 10.15 or later, Apple silicon and Intel)
+1. Quit your music program.
+2. In the Finder, choose Go > Go to Folder and enter: ~/Library/Audio/Plug-Ins
+3. Put "Hivegrind FM1.component" in the Components folder (Audio Unit: Logic Pro, GarageBand, MainStage),
+   and "Hivegrind FM1.vst3" in the VST3 folder (Ableton Live, Bitwig, Cubase, FL Studio, Reaper, Studio One).
+4. These files aren't signed with an Apple certificate, so macOS blocks them until you allow them. Open Terminal, and
+   paste this line and press Return. It allows these two files and nothing else:
+
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Hivegrind FM1.component" ~/Library/Audio/Plug-Ins/VST3/"Hivegrind FM1.vst3"
+
+   (It says "No such file" for one you didn't copy. That's fine.)
+5. Start your music program. If it isn't in the list, have the program scan its plug-ins again.
+
+WINDOWS (10 or later, 64-bit)
+1. Close your music program.
+2. Copy the folder "Hivegrind FM1.vst3" into C:\Program Files\Common Files\VST3
+3. Start your music program, and have it scan for plugins if it doesn't by itself.
+
+LINUX (64-bit)
+Copy the folder "Hivegrind FM1.vst3" into ~/.vst3
+
+FIRST SOUND
+Put it on an instrument track. It starts silent. Hold a note on your keyboard, or click one of the first eight white
+keys in its window: that drone stays on until you click it again. The next eight white keys are scenes.
+
+The guide: https://bestchickcorea.github.io/hivegrind-fm1/manual/#plugin
+
+LICENCE
+Hivegrind FM1's own source is MPL-2.0. The plugin is built with JUCE under the AGPLv3, so the plugin as a whole is
+AGPL-3.0: LICENSE-AGPL-3.0.txt. Its source: https://github.com/BestChickCorea/hivegrind-fm1 (the folder plugin).
+VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc.
+Hivegrind FM1 is unofficial, and not made or endorsed by M-VAVE.
